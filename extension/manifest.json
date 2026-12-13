@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "QuietSync",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Mutes Netflix, YouTube, Hulu, HBO Max and Prime Video in the browser while an ad is playing, and unmutes when the show returns. Optional watch together keeps two people in step. Not affiliated with any of them.",
   "permissions": ["storage", "contextMenus"],
   "options_page": "watch.html",

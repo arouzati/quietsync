@@ -234,3 +234,64 @@ test("leaving the room unlinks the players", async () => {
   await new Promise((r) => setTimeout(r, 1500));
   assert.equal(await paused(pb)(), false);
 });
+
+// The service worker's sockets can't be routed by Playwright, so swap in a
+// WebSocket that records the address it was given and connects to the stand-in
+// relay on this machine instead of the real one.
+async function redirectSockets(x) {
+  await x.worker.evaluate((local) => {
+    if (!globalThis.RealWebSocket) globalThis.RealWebSocket = WebSocket;
+    globalThis.socketUrls = [];
+    globalThis.WebSocket = function (url) {
+      socketUrls.push(url);
+      return new RealWebSocket(url.replace(/^wss:\/\/[^/]+/, local));
+    };
+  }, relayUrl);
+}
+
+async function restoreSockets(x) {
+  await x.worker.evaluate(() => globalThis.RealWebSocket && (globalThis.WebSocket = RealWebSocket));
+}
+
+test("with no relay address set, the built-in relay is used", async () => {
+  await redirectSockets(a);
+  try {
+    await a.worker.evaluate(() => chrome.storage.local.set({ relayUrl: "", room: "DEFAULT1" }));
+    await eventually(
+      () => a.worker.evaluate(() => socketUrls.at(-1)),
+      "wss://quietsync-relay.qs-watch.workers.dev/room/DEFAULT1"
+    );
+    await eventually(status(a), "connected:0");
+  } finally {
+    await restoreSockets(a);
+  }
+});
+
+test("the Watch together page joins with just a code", async () => {
+  await redirectSockets(a);
+  await redirectSockets(b);
+  try {
+    for (const x of [a, b]) await x.worker.evaluate(() => chrome.storage.local.set({ relayUrl: "", room: "" }));
+    const pages = [];
+    for (const x of [a, b]) {
+      const page = await x.context.newPage();
+      await page.goto(`chrome-extension://${new URL(x.worker.url()).host}/watch.html`);
+      assert.equal(await page.isVisible("#relay"), false); // tucked under Advanced
+      pages.push(page);
+    }
+    await pages[0].click("#start");
+    await pages[0].waitForSelector("#in:not([hidden])");
+    const code = await pages[0].textContent("#room");
+    await pages[1].fill("#code", code.toLowerCase());
+    await pages[1].click("#join");
+    await pages[1].waitForSelector("#in:not([hidden])");
+    assert.equal(await pages[1].textContent("#room"), code);
+    assert.deepEqual(await b.worker.evaluate(() => chrome.storage.local.get(["relayUrl", "room"])), { relayUrl: "", room: code });
+    await eventually(status(a), "connected:1");
+    await eventually(status(b), "connected:1");
+    await pages[1].waitForFunction(() => document.getElementById("status").textContent.includes("Your partner is here"));
+  } finally {
+    await restoreSockets(a);
+    await restoreSockets(b);
+  }
+});
