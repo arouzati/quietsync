@@ -23,13 +23,17 @@ window.addEventListener("message", (event) => {
 });
 
 const NETFLIX_AD_PATTERN = /(?:^|[^a-z])Ads?\s*[·:|\-]?\s*\d+\s*(?:of|\/)\s*\d+/i;
+// Some breaks show a countdown instead, "Ad 30" or "Ad 0:25", on a line of its
+// own. Requiring the whole line keeps text like "Ad 30 days free" out.
+const NETFLIX_AD_COUNTDOWN = /(?:^|\n)[ \t]*Ads?[ \t]*[·:|\-]?\s*(?:\d{1,2}:)?\d{1,3}[ \t]*(?:\n|$)/i;
 
 globalThis.QuietSyncService = {
   id: "netflix",
   name: "Netflix",
-  badgeHint: 'the "Ad 1 of 5" badge',
+  badgeHint: 'the "Ad 1 of 5" or "Ad 30" badge',
   isAdPlaying() {
-    return NETFLIX_AD_PATTERN.test(document.body.innerText);
+    const text = document.body.innerText;
+    return NETFLIX_AD_PATTERN.test(text) || NETFLIX_AD_COUNTDOWN.test(text);
   },
   // Watch together: Netflix breaks if currentTime is set directly, so seeking
   // goes through its own player in netflix-page.js.

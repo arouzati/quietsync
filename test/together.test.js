@@ -162,6 +162,28 @@ test("whoever is not in an ad waits for the other's ad to finish", async () => {
   await eventually(notice(pb), null);
 });
 
+test("when both are in ads at once, neither waits until both ads are over", async () => {
+  const [pa, pb] = await openBoth();
+  // Netflix shows either "Ad 1 of 3" or a countdown such as "Ad 30".
+  await pa.evaluate(() => fake.showAd());
+  await pb.evaluate(() => fake.setOverlay("Ad 30"));
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.equal(await notice(pa)(), null);
+  assert.equal(await notice(pb)(), null);
+  assert.equal(await paused(pa)(), false);
+  assert.equal(await paused(pb)(), false);
+
+  // A's ad ends first: A waits for B's.
+  await pa.evaluate(() => fake.endAd());
+  await eventually(paused(pa), true);
+  await eventually(notice(pa), "Waiting for your partner's ad to finish…");
+  assert.equal(await paused(pb)(), false);
+
+  await pb.evaluate(() => fake.endAd());
+  await eventually(paused(pa), false);
+  await eventually(notice(pa), null);
+});
+
 test("pressing play during the wait is respected", async () => {
   const [pa, pb] = await openBoth();
   await pa.evaluate(() => fake.showAd());

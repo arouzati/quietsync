@@ -8,7 +8,7 @@ It does not block, skip or hide ads. It only turns the sound off for their durat
 
 | Service | Sites | How it spots an ad | Checked against the real site |
 | --- | --- | --- | --- |
-| Netflix | www.netflix.com | the "Ad 1 of 5" badge text | yes (Dec 2026, version 0.2) |
+| Netflix | www.netflix.com | the "Ad 1 of 5" or "Ad 30" countdown badge text | yes (Dec 2026, version 0.2) |
 | YouTube | www.youtube.com | the `ad-showing` class YouTube puts on its player | not yet |
 | Hulu | www.hulu.com | the ad countdown bar (`AdUnitView__adBar`) | not yet |
 | HBO Max | play.hbomax.com, play.max.com | the ad timer (`data-testid="player-ux-ad-timer"`) | not yet |
