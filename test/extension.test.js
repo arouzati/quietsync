@@ -1,10 +1,11 @@
 // End-to-end tests: loads the real extension into Chromium and serves a fake
-// player page at a netflix.com URL (intercepted locally; nothing goes to Netflix).
+// player page at each supported service's address. Every request is answered
+// locally, so nothing goes to Netflix, YouTube, Hulu, HBO Max or Amazon.
 //
 // Run: npm test   (first time: npm install && npx playwright install chromium)
 //
-// These check the extension's own logic. They cannot tell you whether Netflix
-// still shows the "Ad 1 of 5" badge; turn on debug logging for that.
+// These check the extension's own logic. They cannot tell you whether a service
+// still draws the ad marker its adapter looks for; turn on debug logging for that.
 
 const { test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
@@ -16,6 +17,15 @@ const { chromium } = require("playwright");
 const EXT = path.resolve(__dirname, "..", "extension");
 const FIXTURE = fs.readFileSync(path.join(__dirname, "fixture.html"), "utf8");
 const URL = "https://www.netflix.com/watch/12345";
+// One player address per adapter in extension/services/.
+const SERVICE_URLS = {
+  youtube: "https://www.youtube.com/watch?v=abc123",
+  hulu: "https://www.hulu.com/watch/12345",
+  max: "https://play.hbomax.com/video/watch/12345",
+  primevideo: "https://www.primevideo.com/detail/12345",
+  "primevideo on amazon.com": "https://www.amazon.com/gp/video/detail/12345",
+};
+const FAKE_HOSTS = ["www.netflix.com", "www.youtube.com", "www.hulu.com", "play.hbomax.com", "www.primevideo.com", "www.amazon.com"];
 
 let context, worker, userDataDir;
 
@@ -23,20 +33,24 @@ before(async () => {
   userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "quietsync-test-"));
   context = await chromium.launchPersistentContext(userDataDir, {
     channel: "chromium", // full Chromium: the headless shell cannot load extensions
+    // Optional: point at an already-installed Chromium instead of Playwright's own.
+    executablePath: process.env.CHROMIUM_PATH || undefined,
     args: [
       `--disable-extensions-except=${EXT}`,
       `--load-extension=${EXT}`,
       "--autoplay-policy=no-user-gesture-required", // let the fake player play() unmuted
       // Every page request is answered locally by context.route() below, but Chromium
       // still opens connections to the host on its own (preconnect). Keep the test
-      // browser off the real network so it never contacts Netflix.
+      // browser off the real network so it never contacts a streaming service.
       "--no-proxy-server",
       "--host-resolver-rules=MAP * ~NOTFOUND",
     ],
   });
-  await context.route("https://www.netflix.com/**", (route) =>
-    route.fulfill({ status: 200, contentType: "text/html", body: FIXTURE })
-  );
+  for (const host of FAKE_HOSTS) {
+    await context.route(`https://${host}/**`, (route) =>
+      route.fulfill({ status: 200, contentType: "text/html", body: FIXTURE })
+    );
+  }
   worker = context.serviceWorkers()[0] || (await context.waitForEvent("serviceworker"));
 });
 
@@ -51,9 +65,9 @@ beforeEach(async () => {
   await worker.evaluate(() => self.quietSync.setEnabled(true));
 });
 
-async function openPlayer() {
+async function openPlayer(url = URL) {
   const page = await context.newPage();
-  await page.goto(URL);
+  await page.goto(url);
   await page.waitForFunction(() => document.querySelector("[data-quietsync-pill]"));
   return page;
 }
@@ -186,4 +200,44 @@ test("debug logging off: no warnings", async () => {
   await page.evaluate(() => fake.fakePlaying("ad", 30));
   await new Promise((r) => setTimeout(r, 1200));
   assert.deepEqual(warnings, []);
+});
+
+// Each adapter: its own ad marker mutes, and the page without it does not.
+for (const [service, url] of Object.entries(SERVICE_URLS)) {
+  test(`${service}: mutes during an ad and unmutes after`, async () => {
+    const page = await openPlayer(url);
+    await eventually(muted(page), [false, false]);
+    await page.evaluate(() => fake.showAd(2, 4));
+    await eventually(muted(page), [true, true]);
+    await eventually(badge, "AD");
+    await page.evaluate(() => fake.endAd());
+    await eventually(muted(page), [false, false]);
+    await eventually(badge, "");
+  });
+}
+
+test("adapters ignore the Netflix badge text on other services", async () => {
+  // Only Netflix's adapter reads page text, so "Ad 1 of 3" elsewhere is not an ad.
+  const page = await openPlayer(SERVICE_URLS.youtube);
+  await page.evaluate(() => fake.setOverlay("Ad 1 of 3"));
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.deepEqual(await muted(page)(), [false, false]);
+});
+
+test("markers that must not count as an ad", async () => {
+  const cases = [
+    // An empty or hidden ad timer left in the page between breaks.
+    [SERVICE_URLS.max, '<div data-testid="player-ux-ad-timer"></div>'],
+    [SERVICE_URLS.max, '<div data-testid="player-ux-ad-timer" style="display:none">1 of 3</div>'],
+    [SERVICE_URLS.primevideo, '<div class="atvwebplayersdk-ad-timer" style="display:none">Ad 0:20</div>'],
+    // Prime's "Go ad free" upsell is not an ad break.
+    [SERVICE_URLS.primevideo, '<button class="atvwebplayersdk-go-ad-free-button">Go ad free</button>'],
+  ];
+  for (const [url, html] of cases) {
+    const page = await openPlayer(url);
+    await page.evaluate((h) => fake.setHTML(h), html);
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.deepEqual(await muted(page)(), [false, false], `false positive on ${url}: ${html}`);
+    await page.close();
+  }
 });

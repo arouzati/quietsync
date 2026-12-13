@@ -1,12 +1,24 @@
 # QuietSync
 
-QuietSync is a small Chrome extension that mutes Netflix in the browser while an ad is playing and unmutes when the show comes back.
+QuietSync is a small Chrome extension that mutes streaming services in the browser while an ad is playing and unmutes when the show comes back.
 
-It does not block, skip or hide ads. It only turns the sound off for their duration. Not affiliated with Netflix.
+It does not block, skip or hide ads. It only turns the sound off for their duration. Not affiliated with any of the services below.
+
+## Supported services
+
+| Service | Sites | How it spots an ad | Checked against the real site |
+| --- | --- | --- | --- |
+| Netflix | www.netflix.com | the "Ad 1 of 5" badge text | yes (Dec 2026, version 0.2) |
+| YouTube | www.youtube.com | the `ad-showing` class YouTube puts on its player | not yet |
+| Hulu | www.hulu.com | the ad countdown bar (`AdUnitView__adBar`) | not yet |
+| HBO Max | play.hbomax.com, play.max.com | the ad timer (`data-testid="player-ux-ad-timer"`) | not yet |
+| Prime Video | www.primevideo.com, www.amazon.com/gp/video | the ad timer (`atvwebplayersdk-ad-timer`) | not yet |
+
+"Not yet" means the marker comes from how other open-source tools describe each player, and the automated tests pass against a copy of it, but nobody has watched QuietSync mute a real ad break there. If one of these stays loud during an ad, turn on debug logging (below) and the console shows what to fix.
 
 ## How it works
 
-During an ad break, Netflix's web player shows a badge such as "Ad 1 of 5". Twice a second the extension checks the page text for that badge:
+Each service draws something on screen during an ad break: a badge, a countdown or a class on the player. Twice a second the extension checks for that service's marker:
 
 - while it is there, every video player on the page is muted;
 - when it goes away, the players the extension muted are unmuted. If you muted the player yourself, it stays muted.
@@ -15,8 +27,8 @@ During an ad break, Netflix's web player shows a badge such as "Ad 1 of 5". Twic
 
 - **Toolbar icon.** Shows a red **AD** badge while it is muting an ad, including in fullscreen. Hover over it for details.
 - **On/off.** Click the toolbar icon to turn muting off (the badge shows **OFF**) and click again to turn it back on. The setting is kept across browser restarts.
-- **Status pill.** A small pill in the top-left corner of the Netflix page shows the same state outside fullscreen. Click it to hide it until the next page load.
-- **Debug logging.** Right-click the toolbar icon and tick "Debug logging". The Netflix tab's console (View > Developer > JavaScript Console) then logs each state change and warns when a short video plays with no ad badge found, listing nearby text that looks like a badge. That is what it looks like when Netflix rewords the badge, and the logged text is what `AD_PATTERN` in `extension/content.js` needs to match.
+- **Status pill.** A small pill in the top-left corner of the player page shows the same state outside fullscreen. Click it to hide it until the next page load.
+- **Debug logging.** Right-click the toolbar icon and tick "Debug logging". The streaming tab's console (View > Developer > JavaScript Console) then logs each state change and warns when a short video plays with no ad detected, listing nearby text that looks like an ad marker. That is what it looks like when a service changes its player, and the logged text shows what that service's file in `extension/services/` needs to match.
 
 Tip: pin the extension (puzzle-piece icon in the toolbar > pin) so the badge is always visible.
 
@@ -28,15 +40,17 @@ The extension is not in the Chrome Web Store, so it is loaded from this folder.
 2. In Chrome, open `chrome://extensions`.
 3. Turn on "Developer mode" (top right).
 4. Click "Load unpacked" and choose the **`extension`** folder inside this repository (the one containing `manifest.json`).
-5. Open or refresh Netflix.
+5. Open or refresh the streaming site.
 
-After changing any file, click the reload arrow on the extension's card in `chrome://extensions` and refresh the Netflix tab.
+After changing any file, click the reload arrow on the extension's card in `chrome://extensions` and refresh the streaming tab.
+
+Upgrading from 0.3: 0.4 adds new sites, so Chrome may turn the extension off until you accept the new site access on its card in `chrome://extensions`.
 
 Upgrading from 0.2: the files moved into `extension/`, so remove the old card in `chrome://extensions` and load the `extension` folder again.
 
 ## Tests
 
-The tests load the real extension into Chromium and drive a fake player page served at a `netflix.com` address. The page is intercepted locally, so nothing is sent to Netflix and no account is needed. They cover muting and unmuting, leaving your own mutes alone, which badge texts count as an ad, the on/off toggle and toolbar badge, the pill, and debug logging.
+The tests load the real extension into Chromium and drive a fake player page served at each supported service's address. Every request is answered locally, so nothing is sent to any streaming service and no account is needed. They cover muting and unmuting, leaving your own mutes alone, each service's ad marker and look-alikes that must not count, the on/off toggle and toolbar badge, the pill, and debug logging.
 
 ```bash
 npm install
@@ -50,22 +64,27 @@ npx playwright install chromium
 npm test
 ```
 
-The tests check the extension's own logic. They cannot tell you whether Netflix still shows the "Ad 1 of 5" badge; debug logging is for that.
+To use a Chromium that is already installed instead of Playwright's own, set `CHROMIUM_PATH` to its executable.
+
+The tests check the extension's own logic. They cannot tell you whether a service still draws the marker its adapter looks for; debug logging is for that.
 
 ## Files
 
-- `extension/manifest.json`: extension manifest (Manifest V3). Permissions: `storage` for the on/off and debug settings, `contextMenus` for the right-click menu. It runs only on `www.netflix.com` and collects nothing.
-- `extension/content.js`: ad detection and muting on the Netflix page.
+- `extension/manifest.json`: extension manifest (Manifest V3). Permissions: `storage` for the on/off and debug settings, `contextMenus` for the right-click menu. It runs only on the sites in the table above and collects nothing.
+- `extension/core.js`: muting, the pill and state reports, the same for every service.
+- `extension/services/`: one small file per service saying how to spot its ads. Adding a service means a new file here, a `content_scripts` entry in the manifest, and its marker in `test/fixture.html`.
 - `extension/background.js`: toolbar click, right-click menu and badge.
 - `extension/icons/`: toolbar and extension icons.
 - `test/`: the automated tests and the fake player page.
 
 ## Limits
 
-- **Tested lightly against real Netflix:** confirmed muting ad breaks in Chrome on a Mac in December 2026, on one account (version 0.2; the detection logic is unchanged since).
-- **It depends on Netflix's badge text.** If Netflix rewords or removes the "Ad 1 of 5" badge, detection stops. The badge on the toolbar icon staying blank during an ad is the sign; turn on debug logging to see what to match.
-- **English only.** The badge is matched as English text, so other display languages need a different pattern.
-- **Browser playback only.** It does nothing for the Netflix app on a TV, phone or streaming stick.
+- **Only Netflix is confirmed on the real site.** See the table above.
+- **It depends on each service's player.** If a service renames or removes its ad marker, detection stops for that service. The badge on the toolbar icon staying blank during an ad is the sign; turn on debug logging to see what to match.
+- **Hulu is moving into Disney+.** Disney is folding Hulu into the Disney+ app. If Hulu shows play on disneyplus.com instead of hulu.com, they will need a Disney+ adapter.
+- **Prime Video on amazon.com** is covered only under `/gp/video/`. A video started from another amazon.com page is not.
+- **English only on Netflix.** Its badge is matched as English text, so other display languages need a different pattern. The other services' markers do not depend on language.
+- **Browser playback only.** It does nothing for the apps on a TV, phone or streaming stick.
 
 ## Related
 

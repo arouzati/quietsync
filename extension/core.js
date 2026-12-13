@@ -1,8 +1,8 @@
-// QuietSync: mutes the Netflix web player while an ad is playing.
+// QuietSync core: mutes the page's video players while an ad is playing.
 //
-// How it decides an ad is on: it looks for Netflix's own "Ad 1 of 5" badge text
-// anywhere on the page. That is layout-independent on purpose, since Netflix's
-// class names change often. isAdPlaying() is the only place that depends on it.
+// This file is service-independent. How to tell that an ad is on is decided by
+// the service adapter loaded before it (extension/services/<service>.js), which
+// sets globalThis.QuietSyncService. See services/netflix.js for the contract.
 //
 // Feedback:
 // - The toolbar icon shows a red "AD" badge during an ad (works in fullscreen)
@@ -14,11 +14,10 @@
 // Settings (chrome.storage.local, changed from the toolbar icon):
 // - enabled: click the icon to turn muting off and on.
 // - debug: right-click the icon > "Debug logging". Logs state changes to this
-//   tab's console, and flags short videos that play with no ad badge found, which
-//   is what it looks like when Netflix rewords the badge.
+//   tab's console, and flags short videos that play with no ad marker found,
+//   which is what it looks like when a service changes its player.
 
-// Matches "Ad 1 of 5", "Ads 2 of 3", "Ad1 of 5", "Ad · 1 of 5", "Ad 1/5".
-const AD_PATTERN = /(?:^|[^a-z])Ads?\s*[·:|\-]?\s*\d+\s*(?:of|\/)\s*\d+/i;
+const service = globalThis.QuietSyncService;
 const CHECK_EVERY_MS = 500;
 // Debug only: a playing video this short, with no badge found, may be a missed ad.
 const SUSPECT_AD_MAX_SECONDS = 120;
@@ -37,7 +36,12 @@ function log(...args) {
 }
 
 function isAdPlaying() {
-  return AD_PATTERN.test(document.body.innerText);
+  try {
+    return !!service.isAdPlaying();
+  } catch (e) {
+    log("adapter error", e);
+    return false;
+  }
 }
 
 function showStatus(text, isAd) {
@@ -69,7 +73,7 @@ function report(state, players) {
   const key = `${state}:${players}`;
   if (key === lastReported) return;
   lastReported = key;
-  log("state", state, `(${players} player${players === 1 ? "" : "s"})`);
+  log(service.name, "state", state, `(${players} player${players === 1 ? "" : "s"})`);
   try {
     chrome.runtime.sendMessage({ type: "state", state, players }).catch(() => {});
   } catch (e) {
@@ -83,7 +87,7 @@ function releaseOurMutes() {
   mutedByUs.clear();
 }
 
-// Debug: describe a short playing video when no ad badge was found.
+// Debug: describe a short playing video when no ad was detected.
 function flagSuspectVideos(videos) {
   for (const v of videos) {
     if (flaggedVideos.has(v)) continue;
@@ -96,8 +100,8 @@ function flagSuspectVideos(videos) {
       .filter((s) => s && s.length < 80 && (/\bads?\b/i.test(s) || /\d+\s*(of|\/)\s*\d+/i.test(s)))
       .slice(0, 10);
     console.warn(
-      `[QuietSync] A ${Math.round(d)}s video is playing but no ad badge matched. ` +
-        "If this is an ad, Netflix may have changed the badge text. Lines that look close:",
+      `[QuietSync] A ${Math.round(d)}s video is playing on ${service.name} but no ad was detected. ` +
+        `If this is an ad, ${service.name} may have changed ${service.badgeHint || "its ad marker"}. Lines that look close:`,
       candidates.length ? candidates : "(none)"
     );
   }
@@ -124,7 +128,7 @@ function check() {
 
   const players = `${videos.length} player${videos.length === 1 ? "" : "s"}`;
   if (isAdPlaying()) {
-    // Netflix can play the ad in a second <video> beside the paused show, so mute
+    // Some players (Netflix) play the ad in a second <video> beside the paused show, so mute
     // every player on the page, and re-apply each tick in case the page unmutes.
     for (const v of videos) {
       if (!v.muted) {

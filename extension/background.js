@@ -3,7 +3,7 @@
 // - Toolbar click turns the extension on and off (saved in chrome.storage.local,
 //   so it survives a browser restart).
 // - Right-click the toolbar icon for "Debug logging", which makes the content
-//   script log to the Netflix tab's console when it might be missing an ad.
+//   script log to the streaming tab's console when it might be missing an ad.
 // - The content script reports its state for each tab; this sets the toolbar
 //   badge from it: red "AD" during an ad (visible in fullscreen, unlike the
 //   in-page pill), grey "OFF" when turned off, nothing otherwise.
@@ -26,8 +26,8 @@ async function toggleEnabled() {
   return !enabled;
 }
 
-// The global badge covers tabs with no content script (non-Netflix pages).
-// Netflix tabs get their own per-tab badge from the content script's reports.
+// The global badge covers tabs with no content script (pages of unsupported sites).
+// Supported streaming tabs get their own per-tab badge from the content script's reports.
 async function applyGlobalBadge(enabled) {
   await chrome.action.setBadgeText({ text: enabled ? "" : "OFF" });
   await chrome.action.setBadgeBackgroundColor({ color: "#5f6368" });
@@ -69,7 +69,7 @@ chrome.runtime.onInstalled.addListener(async () => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: DEBUG_MENU_ID,
-      title: "Debug logging (Netflix tab console)",
+      title: "Debug logging (streaming tab console)",
       type: "checkbox",
       checked: debug,
       contexts: ["action"],
