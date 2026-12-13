@@ -203,6 +203,7 @@ function drift() {
 function jumpToPartner() {
   const video = mainVideo();
   if (!video || !samePage()) return;
+  log("watch together: jump", { show: contentTime(video), video: video.currentTime, partner: partnerNow() });
   seekTo(video, partnerNow());
   together.dismissedAt = null;
   hideNotice();
@@ -261,6 +262,7 @@ function togetherTick() {
   if (++together.driftTicks < 2) return;
   if (together.dismissedAt !== null && Math.abs(d - together.dismissedAt) < DRIFT_SECONDS) return;
   together.dismissedAt = null;
+  log("watch together: drift", { drift: d, show: contentTime(video), video: video.currentTime, partner: partnerNow() });
   showNotice(describeDrift(d), true);
 }
 
