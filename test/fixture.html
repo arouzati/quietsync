@@ -63,8 +63,12 @@
     };
     // Stand-in for Netflix's own player controls, which watch together uses to seek.
     if (location.hostname === "www.netflix.com") {
+      // On plans with ads the <video> clock also counts ad time; netflixAdOffset
+      // fakes that. Netflix's own clock (getCurrentTime, seek) is the show's.
+      fake.netflixAdOffset = 0;
       const player = {
-        seek(ms) { fake.seeks.push(ms); document.getElementById("show").currentTime = ms / 1000; },
+        seek(ms) { fake.seeks.push(ms); document.getElementById("show").currentTime = ms / 1000 + fake.netflixAdOffset; },
+        getCurrentTime() { return (document.getElementById("show").currentTime - fake.netflixAdOffset) * 1000; },
       };
       window.netflix = { appContext: { state: { playerApp: { getAPI: () => ({ videoPlayer: {
         getAllPlayerSessionIds: () => ["session1"],

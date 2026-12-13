@@ -165,9 +165,16 @@ function showNotice(text, withJump) {
       "position:fixed;top:40px;left:8px;z-index:2147483647;padding:8px 10px;border-radius:8px;" +
       "font:13px/1.4 -apple-system,system-ui,sans-serif;color:#fff;background:#1a73e8;" +
       "box-shadow:0 2px 8px rgba(0,0,0,.4);max-width:320px";
+    n.style.display = "flex";
+    n.style.alignItems = "center";
+    n.style.gap = "10px";
+    n.style.maxWidth = "420px";
+    const button =
+      "font:inherit;cursor:pointer;border-radius:6px;padding:5px 12px;white-space:nowrap;";
     n.innerHTML =
-      '<span data-text></span> <button data-jump style="margin-left:6px;font:inherit;cursor:pointer">Jump to partner</button>' +
-      ' <button data-close title="Close" style="font:inherit;cursor:pointer">×</button>';
+      '<span data-text></span>' +
+      `<button data-jump style="${button}border:0;background:#fff;color:#1558b0;font-weight:600">Jump to partner</button>` +
+      `<button data-close title="Close" aria-label="Close" style="${button}padding:2px 8px;border:1px solid rgba(255,255,255,.7);background:transparent;color:#fff;font-size:15px">×</button>`;
     n.querySelector("[data-jump]").addEventListener("click", jumpToPartner);
     n.querySelector("[data-close]").addEventListener("click", () => {
       together.dismissedAt = drift();

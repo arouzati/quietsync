@@ -197,6 +197,28 @@ test("on Netflix, Jump seeks through Netflix's own player", async () => {
   assert.ok(Math.abs(target - (await time(pa))) < 3, `sought to ${target}`);
 });
 
+test("on Netflix, ad time in the video clock doesn't count as drift, and Jump lands on the show position", async () => {
+  const [pa, pb] = await openBoth(NETFLIX);
+  // B's <video> clock is 55 s further along only because of ads it played.
+  await pb.evaluate(() => {
+    fake.netflixAdOffset = 55;
+    document.getElementById("show").currentTime += 55;
+  });
+  await new Promise((r) => setTimeout(r, 3000));
+  assert.equal(await notice(pa)(), null);
+  assert.equal(await notice(pb)(), null);
+  // Now A really skips 60 s ahead in the show.
+  await pa.evaluate(() => (document.getElementById("show").currentTime += 60));
+  await eventually(async () => /behind your partner/.test((await notice(pb)()) || ""), true);
+  assert.match(await notice(pb)(), /(5\d|6\d)s behind/);
+  await pb.click("[data-quietsync-notice] [data-jump]");
+  await eventually(async () => (await pb.evaluate(() => fake.seeks.length)) === 1, true);
+  const target = await pb.evaluate(() => fake.seeks[0] / 1000);
+  assert.ok(Math.abs(target - (await time(pa))) < 3, `sought to ${target}`);
+  await new Promise((r) => setTimeout(r, 3000));
+  assert.equal(await notice(pb)(), null);
+});
+
 test("closing the notice hides it until the gap changes", async () => {
   const [pa, pb] = await openBoth(YOUTUBE);
   await pb.evaluate(() => (document.getElementById("show").currentTime += 60));
