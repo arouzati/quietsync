@@ -20,7 +20,9 @@ const DRIFT_SECONDS = 8; // show the notice past this
 const BACK_IN_SYNC_SECONDS = 3; // hide it again under this
 const AD_GRACE_SECONDS = 60; // fallback: wait if this far past the partner's break with no ad of ours
 const CATCH_UP_SECONDS = 1.5; // after a wait, play on once the partner is this close behind
-const PARTNER_STALE_MS = 10000; // no state from the partner this long: treat as gone
+const PARTNER_STALE_MS = 10000;
+const PAUSE_CONFIRM_MS = 1500; // a pause is passed on only if no ad starts within this
+const PAUSED_PARTNER_MS = 4000; // stop waiting for a partner who has been paused this long // no state from the partner this long: treat as gone
 
 const together = {
   port: null,
@@ -38,6 +40,9 @@ const together = {
   wasInAd: false, // our own ad was on at the last check
   adSeconds: 0, // stitched-ad services: ad time played in the show's own player
   lastTime: null,
+  pendingPause: null,
+  partnerPausedOnPurpose: false, // they pressed pause while we were waiting
+  partnerPausedSince: null, // while waiting: when the partner was first seen paused outside an ad
 };
 
 // The show's player: the longest video on the page (ads and previews are short).
@@ -56,21 +61,27 @@ function pageKey() {
   return location.hostname + location.pathname + (v ? `?v=${v}` : "");
 }
 
-// Where you are in the show itself. Hulu, HBO Max and Prime Video stitch ads into
-// the show's own stream, so their player position includes every ad played so
-// far, and two accounts get different ads. For those (adapter: stitchedAds) the
-// ad time watched in this tab is taken off. It is approximate: it does not know
+// Where you are in the show itself. Hulu, HBO Max, Prime Video and Netflix's
+// ad plans stitch ads into the show's own stream, so their player position
+// includes every ad played so far, and two accounts get different ads. For
+// those (adapter: stitchedAds) the clock's advance while an ad is on screen is
+// counted and taken off. If a clock doesn't advance during ads, nothing is
+// taken off, so this is safe either way. It is approximate: it does not know
 // about ads you skipped past by seeking.
-function contentTime(video) {
+function rawTime(video) {
   if (service.contentTime) {
     const t = service.contentTime(video);
     if (Number.isFinite(t)) return t;
   }
-  return video.currentTime - (service.stitchedAds ? together.adSeconds : 0);
+  return video.currentTime;
+}
+
+function contentTime(video) {
+  return rawTime(video) - (service.stitchedAds ? together.adSeconds : 0);
 }
 
 function countAdTime(video, myAd) {
-  const t = video.currentTime;
+  const t = rawTime(video);
   if (myAd && together.lastTime !== null) {
     const step = t - together.lastTime;
     if (step > 0 && step < 5) together.adSeconds += step;
@@ -122,6 +133,16 @@ function onUserPlayPause(event) {
     together.held = false; // you chose to play on
     together.skipHold = true;
   }
+  clearTimeout(together.pendingPause);
+  if (action === "pause") {
+    // When an ad break starts, the show's player pauses a moment before the
+    // ad's marker appears. Wait, and pass the pause on only if it wasn't one.
+    together.pendingPause = setTimeout(() => {
+      if (video.paused && !isAdPlaying() && samePage()) send({ type: "control", action });
+      sendState(true);
+    }, PAUSE_CONFIRM_MS);
+    return;
+  }
   if (samePage()) send({ type: "control", action });
   sendState(true);
 }
@@ -139,9 +160,10 @@ function sendState(force) {
     page: pageKey(),
     ad: isAdPlaying(),
     playing: !!video && !video.paused && !together.held,
+    waiting: together.held, // paused on purpose until the partner catches up
     time: video ? contentTime(video) : null,
   };
-  const key = `${state.page}|${state.ad}|${state.playing}`;
+  const key = `${state.page}|${state.ad}|${state.playing}|${state.waiting}`;
   const now = Date.now();
   if (!force && key === together.lastSent && now - together.lastSentAt < STATE_EVERY_MS) return;
   together.lastSent = key;
@@ -163,8 +185,13 @@ function onPartnerMessage(msg) {
   } else if (msg.type === "control" && samePage()) {
     const video = mainVideo();
     if (!video || isAdPlaying()) return;
-    if (msg.action === "pause") act(video, "pause");
-    else if (!together.partner.ad) act(video, "play");
+    if (msg.action === "pause") {
+      if (together.held) together.partnerPausedOnPurpose = true;
+      act(video, "pause");
+    } else {
+      together.partnerPausedOnPurpose = false;
+      if (!together.partner.ad) act(video, "play");
+    }
   } else if (msg.type === "peer-joined" || msg.type === "hello" || msg.type === "here") {
     sendState(true);
   } else if (msg.type === "peer-left") {
@@ -218,8 +245,9 @@ function drift() {
 function jumpToPartner() {
   const video = mainVideo();
   if (!video || !samePage()) return;
+  const target = partnerNow() + (rawTime(video) - contentTime(video)); // back onto this player's own clock
   log("watch together: jump", { show: contentTime(video), video: video.currentTime, partner: partnerNow() });
-  seekTo(video, partnerNow());
+  seekTo(video, target);
   together.dismissedAt = null;
   hideNotice();
   if (together.partner.playing) act(video, "play");
@@ -230,6 +258,18 @@ function describeDrift(d) {
   const s = Math.round(Math.abs(d));
   const amount = s >= 120 ? `${Math.round(s / 60)} min` : `${s}s`;
   return `You're ${amount} ${d > 0 ? "ahead of" : "behind"} your partner.`;
+}
+
+// While waiting for the partner to catch up: they're paused outside an ad, so
+// they won't catch up on their own. Stop waiting rather than both sit still.
+function partnerStuck() {
+  const p = together.partner;
+  if (!p || p.playing || p.ad) {
+    together.partnerPausedSince = null;
+    return false;
+  }
+  if (together.partnerPausedSince === null) together.partnerPausedSince = Date.now();
+  return Date.now() - together.partnerPausedSince > PAUSED_PARTNER_MS;
 }
 
 function togetherTick() {
@@ -266,9 +306,13 @@ function togetherTick() {
     together.held = true;
     act(video, "pause");
     sendState(true);
-  } else if (together.held && (myAd || !same || (!partnerAd && !behind()))) {
+  } else if (together.held && (myAd || !same || (!partnerAd && (!behind() || partnerStuck())))) {
     together.held = false;
-    if (!myAd && (!same || together.partner.playing)) act(video, "play");
+    together.partnerPausedSince = null;
+    hideNotice();
+    // Play on, unless the partner pressed pause while we waited.
+    if (!myAd && (!same || together.partner.playing || !together.partnerPausedOnPurpose)) act(video, "play");
+    together.partnerPausedOnPurpose = false;
     sendState(true);
   }
 
@@ -280,7 +324,9 @@ function togetherTick() {
     );
   }
 
-  const d = myAd || partnerAd ? null : drift();
+  // No drift notice while either side is in an ad, or the partner is waiting
+  // for us on purpose: that gap closes by itself.
+  const d = myAd || partnerAd || (same && together.partner.waiting) ? null : drift();
   if (d === null || Math.abs(d) < BACK_IN_SYNC_SECONDS) {
     together.driftTicks = 0;
     together.dismissedAt = null;

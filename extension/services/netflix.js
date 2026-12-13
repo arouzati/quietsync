@@ -30,6 +30,9 @@ const NETFLIX_AD_COUNTDOWN = /(?:^|\n)[ \t]*Ads?[ \t]*[·:|\-]?\s*(?:\d{1,2}:)?\
 globalThis.QuietSyncService = {
   id: "netflix",
   name: "Netflix",
+  // On plans with ads, ads play in the show's own player and may advance its
+  // clock; together.js takes off any advance seen during an ad.
+  stitchedAds: true,
   badgeHint: 'the "Ad 1 of 5" or "Ad 30" badge',
   isAdPlaying() {
     const text = document.body.innerText;

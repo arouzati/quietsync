@@ -224,6 +224,62 @@ test("coming out of your break ahead of your partner, you wait for them to reach
   assert.ok(gap < 3, `${gap}s apart after catching up`);
 });
 
+test("the pause as your break starts isn't passed on, so your partner plays into their own break (no deadlock)", async () => {
+  const [pa, pb] = await openBoth();
+  // Netflix pauses the show a moment before the ad's marker appears.
+  await pb.evaluate(async () => {
+    document.getElementById("show").pause();
+    await new Promise((r) => setTimeout(r, 400));
+    fake.setOverlay("Ad 30");
+  });
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.equal(await paused(pa)(), false, "A was paused by B's ad starting");
+  // B's ad ends (its show plays again); A, still heading into its own break,
+  // keeps playing, reaches it, and both carry on.
+  await pb.evaluate(() => { fake.endAd(); document.getElementById("show").play(); });
+  await pa.evaluate(() => fake.setOverlay("Ad 1 of 2"));
+  await new Promise((r) => setTimeout(r, 1500));
+  await pa.evaluate(() => fake.endAd());
+  await eventually(paused(pa), false);
+  await eventually(paused(pb), false);
+});
+
+test("a waiting player doesn't wait forever for a partner who is stuck paused", async () => {
+  const [pa, pb] = await openBoth();
+  await pb.evaluate(() => (document.getElementById("show").currentTime += 10));
+  await pb.evaluate(() => fake.setOverlay("Ad 30"));
+  await new Promise((r) => setTimeout(r, 1000));
+  await pb.evaluate(() => fake.endAd());
+  await eventually(notice(pb), "Waiting for your partner to catch up…");
+  // A ends up paused without that being passed on as a pause (here: an ad
+  // marker flashes up as it pauses, then goes away with A still paused).
+  await pa.evaluate(async () => {
+    document.getElementById("show").pause();
+    fake.setOverlay("Ad 1 of 1");
+    await new Promise((r) => setTimeout(r, 2000));
+    fake.endAd();
+  });
+  await eventually(paused(pb), false, 10000);
+  assert.notEqual(await notice(pb)(), "Waiting for your partner to catch up…");
+});
+
+test("on Netflix, ad time that advances the player's clock isn't counted as being ahead", async () => {
+  const [pa, pb] = await openBoth(NETFLIX);
+  await pb.evaluate(() => document.getElementById("show").pause());
+  await new Promise((r) => setTimeout(r, 2000)); // B's pause reaches A (A follows)
+  await pa.evaluate(() => document.getElementById("show").play());
+  // A's ad plays inside the show's own player, so its clock runs on.
+  await pa.evaluate(() => fake.setOverlay("Ad 30"));
+  await new Promise((r) => setTimeout(r, 4000));
+  await pa.evaluate(() => fake.endAd());
+  await pb.evaluate(() => document.getElementById("show").play());
+  for (let i = 0; i < 6; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(await notice(pa)(), null, "A thinks it is ahead because of its ad");
+    assert.equal(await notice(pb)(), null);
+  }
+});
+
 test("pressing play during the wait is respected", async () => {
   const [pa, pb] = await openBoth();
   await pa.evaluate(() => fake.showAd());
