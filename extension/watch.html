@@ -12,16 +12,14 @@
     button { font: inherit; padding: 6px 12px; margin: 8px 8px 0 0; cursor: pointer; }
     #status { margin-top: 20px; padding: 10px 12px; border-radius: 6px; background: #f1f3f4; }
     .room { font-size: 22px; letter-spacing: 3px; font-weight: 700; }
+    details { margin-top: 28px; }
+    summary { cursor: pointer; color: #5f6368; }
     .hint { color: #5f6368; font-size: 13px; }
   </style>
 </head>
 <body>
   <h1>Watch together</h1>
   <p class="hint">Pair with someone on another computer who is watching the same show on the same service. Play and pause stay linked, whoever finishes their ad first waits for the other, and if you drift apart you both get a button to jump to the other person's spot.</p>
-
-  <label for="relay">Relay address</label>
-  <input id="relay" placeholder="wss://quietsync-relay.your-name.workers.dev">
-  <p class="hint">Both of you use the same address. See <code>relay/README.md</code> to set one up.</p>
 
   <div id="out">
     <button id="start">Start a room</button>
@@ -31,11 +29,19 @@
   </div>
   <div id="in" hidden>
     <p>Room code: <span class="room" id="room"></span></p>
-    <p class="hint">Send this code to the other person. They enter it on their own Watch together page.</p>
+    <p class="hint">Send this code to the other person. They type it into "Join with a code" on their own Watch together page.</p>
+    <button id="copy">Copy code</button>
     <button id="leave">Leave room</button>
   </div>
 
   <div id="status"></div>
+
+  <details id="advanced">
+    <summary>Advanced</summary>
+    <label for="relay">Relay address (optional)</label>
+    <input id="relay" placeholder="Built-in relay">
+    <p class="hint">Leave this empty to use QuietSync's built-in relay. Only fill it in if you run your own relay (see <code>relay/README.md</code>), and then both of you must enter the same address.</p>
+  </details>
   <script src="watch-page.js"></script>
 </body>
 </html>

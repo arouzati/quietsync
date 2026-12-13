@@ -14,6 +14,14 @@
 //   contentTime(v) optional: position in the show itself, in seconds
 
 // Matches "Ad 1 of 5", "Ads 2 of 3", "Ad1 of 5", "Ad · 1 of 5", "Ad 1/5".
+// Position in the show from Netflix's own player, posted by netflix-page.js.
+let netflixTime = { seconds: null, at: 0 };
+window.addEventListener("message", (event) => {
+  if (event.source !== window || !event.data || event.data.quietsync !== "time") return;
+  const seconds = event.data.seconds;
+  netflixTime = { seconds: Number.isFinite(seconds) ? seconds : null, at: Date.now() };
+});
+
 const NETFLIX_AD_PATTERN = /(?:^|[^a-z])Ads?\s*[·:|\-]?\s*\d+\s*(?:of|\/)\s*\d+/i;
 
 globalThis.QuietSyncService = {
@@ -25,6 +33,13 @@ globalThis.QuietSyncService = {
   },
   // Watch together: Netflix breaks if currentTime is set directly, so seeking
   // goes through its own player in netflix-page.js.
+  // The <video> clock includes ad time on plans with ads, so use the player's
+  // own show position (fresh within 2 s; it is posted every 0.5 s), moved on
+  // by the time since it was read if the show is playing.
+  contentTime(video) {
+    if (netflixTime.seconds === null || Date.now() - netflixTime.at > 2000) return NaN;
+    return netflixTime.seconds + (video.paused ? 0 : (Date.now() - netflixTime.at) / 1000);
+  },
   seekTo(video, seconds) {
     window.postMessage({ quietsync: "seek", seconds }, location.origin);
   },

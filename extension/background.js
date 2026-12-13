@@ -102,8 +102,11 @@ self.quietSync = { toggleEnabled, setEnabled, getSettings };
 // Watch together: one WebSocket to the relay (relay/worker.js) while a room is
 // set, shared by every player tab. Player tabs connect a "watch" port; what they
 // send goes to the relay, and what the relay sends goes to every player tab.
-// Settings (chrome.storage.local): relayUrl, room. Status for the Watch
+// Settings (chrome.storage.local): room, and relayUrl, an optional override of
+// DEFAULT_RELAY_URL (empty means use the default). Status for the Watch
 // together page and the pill: watchStatus = { state, partners, error }.
+
+const DEFAULT_RELAY_URL = "wss://quietsync-relay.qs-watch.workers.dev";
 
 const PING_EVERY_MS = 20000; // also keeps this service worker alive while in a room
 const watchPorts = new Set();
@@ -133,8 +136,10 @@ function closeSocket() {
 }
 
 async function syncSocket() {
-  const { relayUrl, room } = await chrome.storage.local.get({ relayUrl: "", room: "" });
-  const key = relayUrl && room ? `${relayUrl.replace(/\/+$/, "")}/room/${room}` : "";
+  const stored = await chrome.storage.local.get({ relayUrl: "", room: "" });
+  const room = stored.room;
+  const relayUrl = (stored.relayUrl || "").trim() || DEFAULT_RELAY_URL;
+  const key = room ? `${relayUrl.replace(/\/+$/, "")}/room/${room}` : "";
   if (key === socketKey && socket) return;
   closeSocket();
   if (!key) return setWatchStatus({ state: "off" });
