@@ -4,9 +4,12 @@
 // service adapter. background.js carries messages to and from the relay.
 //
 // - Play and pause: when you play or pause, your partner's player does too.
-// - Ads: while your partner is in an ad and you are not, your show is paused
-//   ("held") so you don't run ahead; it resumes when their ad ends. Your
-//   streaming accounts get different ads, so this is what keeps you together.
+// - Ads: your streaming accounts get different ads of different lengths, and
+//   breaks usually sit at the same spots in a show. Nobody pauses for the
+//   other's ad. Whoever comes out of their break first pauses ("held") until
+//   the other is out of theirs and has caught up to the same spot, then both
+//   play on. Fallback for breaks that don't line up: if your partner is in an
+//   ad and you get AD_GRACE_SECONDS past where it began, you wait too.
 // - Drift: if your show positions are more than DRIFT_SECONDS apart (one of you
 //   skipped around), both of you get a notice. Whoever clicks "Jump" moves their
 //   own player to the other's position. Nothing is ever seeked automatically.
@@ -15,20 +18,24 @@ const TOGETHER_TICK_MS = 500;
 const STATE_EVERY_MS = 2000;
 const DRIFT_SECONDS = 8; // show the notice past this
 const BACK_IN_SYNC_SECONDS = 3; // hide it again under this
+const AD_GRACE_SECONDS = 60; // fallback: wait if this far past the partner's break with no ad of ours
+const CATCH_UP_SECONDS = 1.5; // after a wait, play on once the partner is this close behind
 const PARTNER_STALE_MS = 10000; // no state from the partner this long: treat as gone
 
 const together = {
   port: null,
   status: { state: "off", partners: 0 },
   partner: null, // last state from the partner, plus receivedAt
-  held: false, // we paused the show because the partner is in an ad
+  held: false, // we paused the show to wait for the partner (see togetherTick)
   ours: new WeakMap(), // video -> "play"/"pause" we triggered, so its event isn't echoed
   lastSent: "",
   lastSentAt: 0,
   notice: null,
   dismissedAt: null, // drift value when the notice was closed
   driftTicks: 0,
-  skipHold: false, // you pressed play during a hold: don't hold again for this ad
+  skipHold: false, // you pressed play during a wait: don't wait again until the next break
+  partnerBreakAt: null, // show position where the partner's current ad break began
+  wasInAd: false, // our own ad was on at the last check
   adSeconds: 0, // stitched-ad services: ad time played in the show's own player
   lastTime: null,
 };
@@ -144,6 +151,14 @@ function sendState(force) {
 
 function onPartnerMessage(msg) {
   if (msg.type === "state") {
+    const prev = together.partner;
+    if (msg.ad && !(prev && prev.ad)) {
+      // Their break just began: remember where, by their last show position.
+      together.partnerBreakAt = prev && !prev.ad && prev.time != null ? partnerNow() : msg.time;
+      together.skipHold = false;
+    } else if (!msg.ad) {
+      together.partnerBreakAt = null;
+    }
     together.partner = { ...msg, receivedAt: Date.now() };
   } else if (msg.type === "control" && samePage()) {
     const video = mainVideo();
@@ -229,26 +244,40 @@ function togetherTick() {
   const myAd = isAdPlaying();
   if (service.stitchedAds) countAdTime(video, myAd);
   sendState(false);
-  const partnerAd = samePage() && together.partner.ad;
-  if (!partnerAd) together.skipHold = false;
+  const same = samePage();
+  const partnerAd = same && together.partner.ad;
+  const justLeftAd = together.wasInAd && !myAd;
+  together.wasInAd = myAd;
+  if (myAd) together.skipHold = false;
 
-  // Hold while the partner is in an ad and we are not; release when it ends.
-  if (partnerAd && !myAd) {
-    if (!together.held && !together.skipHold && !video.paused) {
-      together.held = true;
-      act(video, "pause");
-      sendState(true);
-    }
-  } else if (together.held) {
+  // Nobody ever pauses for the other's ad. The only automatic pause:
+  //  - you just came out of your own ad and your partner is still in theirs or
+  //    behind you in the show, or
+  //  - (fallback, for breaks that don't line up) your partner is in an ad and
+  //    you've gone AD_GRACE_SECONDS past where it began without one of yours.
+  // Either way you then wait until they're out of their ad and have caught up
+  // to your spot, and play on from there.
+  const myTime = contentTime(video);
+  const behind = () => together.partner.time == null || partnerNow() < myTime - CATCH_UP_SECONDS;
+  const breakAt = together.partnerBreakAt;
+  const pastGrace = partnerAd && breakAt != null && myTime - breakAt > AD_GRACE_SECONDS;
+  if (!together.held && !together.skipHold && !myAd && same && !video.paused &&
+      ((justLeftAd && (partnerAd || behind())) || pastGrace)) {
+    together.held = true;
+    act(video, "pause");
+    sendState(true);
+  } else if (together.held && (myAd || !same || (!partnerAd && !behind()))) {
     together.held = false;
-    // Resume, unless the partner paused right after their ad.
-    if (!myAd && (!samePage() || together.partner.playing)) act(video, "play");
+    if (!myAd && (!same || together.partner.playing)) act(video, "play");
     sendState(true);
   }
 
   if (together.held) {
     together.driftTicks = 0;
-    return showNotice("Waiting for your partner's ad to finish…", false);
+    return showNotice(
+      partnerAd ? "Waiting for your partner's ad to finish…" : "Waiting for your partner to catch up…",
+      false
+    );
   }
 
   const d = myAd || partnerAd ? null : drift();
@@ -286,5 +315,7 @@ function connectTogether() {
 
 document.addEventListener("play", onUserPlayPause, true);
 document.addEventListener("pause", onUserPlayPause, true);
+// Tell the partner right away when you move around in the show.
+document.addEventListener("seeked", (e) => e.target === mainVideo() && sendState(true), true);
 connectTogether();
 const togetherTimer = setInterval(togetherTick, TOGETHER_TICK_MS);

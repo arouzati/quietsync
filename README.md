@@ -39,7 +39,7 @@ Tip: pin the extension (puzzle-piece icon in the toolbar > pin) so the badge is 
 Two people on different computers, each signed in to their own account on the same service, can link their players.
 
 - **Play and pause are linked.** When one of you pauses or plays, the other's player does too.
-- **Ads are waited out.** Your two accounts get different ads of different lengths. While one of you is in an ad, the other's show pauses with a "Waiting for your partner's ad to finish…" notice and picks up when the ad ends. If you press play while waiting, it lets you go on.
+- **Ads cost as little waiting as possible.** Your two accounts get different ads of different lengths, but ad breaks usually come at the same spots in a show. So nobody pauses for the other's ad: you keep watching and soon reach your own break. Whoever comes out of their break first pauses ("Waiting for your partner's ad to finish…", then "…to catch up…") until the other is through theirs and has reached the same spot, and then plays on automatically. If your accounts' breaks don't line up and you get a minute past where your partner's ad began without one of your own, you wait then too. If you press play while waiting, it lets you go on.
 - **Drift is flagged, never fixed behind your back.** If you end up more than 8 seconds apart, for example because one of you skipped ahead, you both see "You're 1 min ahead of your partner" with a **Jump to partner** button. Whoever clicks it moves their own player to the other's spot. The other player doesn't move. Click × to hide the notice until the gap changes.
 - **Only the same show is linked.** If you're on different titles or services, nothing happens.
 

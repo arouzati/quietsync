@@ -151,13 +151,23 @@ test("pause and play on one computer follow on the other", async () => {
   await eventually(paused(pa), true);
 });
 
-test("whoever is not in an ad waits for the other's ad to finish", async () => {
+// Past AD_GRACE_SECONDS (together.js) beyond where the partner's break began.
+const skipPastGrace = (page) => page.evaluate(() => (document.getElementById("show").currentTime += 61));
+
+test("nobody pauses for the other's ad; past the fallback limit you wait, then play on once they catch up", async () => {
   const [pa, pb] = await openBoth();
   await pa.evaluate(() => fake.showAd());
+  await new Promise((r) => setTimeout(r, 2000));
+  assert.equal(await paused(pb)(), false, "B should keep playing, expecting its own break");
+  assert.equal(await notice(pb)(), null);
+  await skipPastGrace(pb); // no break of B's own came
   await eventually(paused(pb), true);
   await eventually(notice(pb), "Waiting for your partner's ad to finish…");
 
   await pa.evaluate(() => fake.endAd());
+  await eventually(notice(pb), "Waiting for your partner to catch up…");
+  assert.equal(await paused(pb)(), true);
+  await pa.evaluate(() => (document.getElementById("show").currentTime += 61)); // A catches up
   await eventually(paused(pb), false);
   await eventually(notice(pb), null);
 });
@@ -184,9 +194,41 @@ test("when both are in ads at once, neither waits until both ads are over", asyn
   await eventually(notice(pa), null);
 });
 
+test("when the partner's break starts first, you keep playing into your own, and only the difference is waited", async () => {
+  const [pa, pb] = await openBoth();
+  await pa.evaluate(() => fake.showAd()); // A's break starts
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(await paused(pb)(), false);
+  await pb.evaluate(() => fake.setOverlay("Ad 30")); // B reaches its own break
+  await new Promise((r) => setTimeout(r, 1500));
+  // B's (shorter) ad ends while A's is still on: B waits for A.
+  await pb.evaluate(() => fake.endAd());
+  await eventually(paused(pb), true);
+  await eventually(notice(pb), "Waiting for your partner's ad to finish…");
+  await pa.evaluate(() => fake.endAd());
+  await eventually(paused(pb), false);
+  await eventually(notice(pb), null);
+});
+
+test("coming out of your break ahead of your partner, you wait for them to reach your spot", async () => {
+  const [pa, pb] = await openBoth();
+  // B's break comes first and ends while A, a bit behind, hasn't reached it.
+  await pb.evaluate(() => (document.getElementById("show").currentTime += 5));
+  await pb.evaluate(() => fake.setOverlay("Ad 30"));
+  await new Promise((r) => setTimeout(r, 1000));
+  await pb.evaluate(() => fake.endAd());
+  await eventually(paused(pb), true);
+  await eventually(notice(pb), "Waiting for your partner to catch up…");
+  await eventually(paused(pb), false, 9000); // A plays up to B's spot
+  const gap = Math.abs((await time(pa)) - (await time(pb)));
+  assert.ok(gap < 3, `${gap}s apart after catching up`);
+});
+
 test("pressing play during the wait is respected", async () => {
   const [pa, pb] = await openBoth();
   await pa.evaluate(() => fake.showAd());
+  await new Promise((r) => setTimeout(r, 1000));
+  await skipPastGrace(pb);
   await eventually(paused(pb), true);
   await pb.evaluate(() => document.getElementById("show").play());
   await new Promise((r) => setTimeout(r, 1500));
