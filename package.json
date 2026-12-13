@@ -1,12 +1,13 @@
 {
   "name": "quietsync",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Chrome extension that mutes streaming players (Netflix, YouTube, Hulu, HBO Max, Prime Video) during ads. The extension itself is in extension/; this file is only for the tests.",
   "scripts": {
     "test": "node --test --test-concurrency=1 test/*.test.js"
   },
   "devDependencies": {
-    "playwright": "^1.63.0"
+    "playwright": "^1.63.0",
+    "ws": "^8.23.2"
   }
 }

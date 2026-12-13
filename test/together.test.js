@@ -1,0 +1,236 @@
+// Watch together: two separate browsers (two "computers"), each with the real
+// extension, joined through a stand-in relay on 127.0.0.1 that behaves like
+// relay/worker.js. Player pages are answered locally as in extension.test.js,
+// so nothing goes to a streaming service or to Cloudflare.
+
+const { test, before, after, beforeEach } = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const fs = require("node:fs");
+const os = require("node:os");
+const { chromium } = require("playwright");
+const { WebSocketServer } = require("ws");
+
+const EXT = path.resolve(__dirname, "..", "extension");
+const FIXTURE = fs.readFileSync(path.join(__dirname, "fixture.html"), "utf8");
+const NETFLIX = "https://www.netflix.com/watch/12345";
+const YOUTUBE = "https://www.youtube.com/watch?v=abc123";
+const SHOW_SECONDS = 300;
+
+// Same protocol as relay/worker.js: /room/<CODE>, forward to the others in the
+// room, announce joins and leaves, answer "ping" with "pong".
+function startRelay() {
+  const wss = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  const rooms = new Map();
+  wss.on("connection", (ws, req) => {
+    const m = /^\/room\/([A-Z0-9]{4,16})$/.exec(req.url);
+    if (!m) return ws.close();
+    const room = rooms.get(m[1]) || new Set();
+    rooms.set(m[1], room);
+    const others = (msg) => room.forEach((p) => p !== ws && p.readyState === 1 && p.send(msg));
+    room.add(ws);
+    others(JSON.stringify({ type: "peer-joined" }));
+    ws.on("message", (data) => {
+      const msg = data.toString();
+      if (msg === "ping") return ws.send("pong");
+      others(msg);
+    });
+    ws.on("close", () => {
+      room.delete(ws);
+      others(JSON.stringify({ type: "peer-left" }));
+    });
+  });
+  return new Promise((r) => wss.on("listening", () => r(wss)));
+}
+
+async function launch() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "quietsync-together-"));
+  const context = await chromium.launchPersistentContext(dir, {
+    channel: "chromium",
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    args: [
+      `--disable-extensions-except=${EXT}`,
+      `--load-extension=${EXT}`,
+      "--autoplay-policy=no-user-gesture-required",
+      "--no-proxy-server",
+      // Off the real network, except the stand-in relay on this machine.
+      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+    ],
+  });
+  for (const host of ["www.netflix.com", "www.youtube.com"]) {
+    await context.route(`https://${host}/**`, (route) =>
+      route.fulfill({ status: 200, contentType: "text/html", body: FIXTURE })
+    );
+  }
+  const worker = context.serviceWorkers()[0] || (await context.waitForEvent("serviceworker"));
+  return { context, worker, dir };
+}
+
+let relay, relayUrl, a, b;
+
+before(async () => {
+  relay = await startRelay();
+  relayUrl = `ws://127.0.0.1:${relay.address().port}`;
+  a = await launch();
+  b = await launch();
+});
+
+after(async () => {
+  for (const x of [a, b]) {
+    await x?.context.close();
+    if (x) fs.rmSync(x.dir, { recursive: true, force: true });
+  }
+  relay?.close();
+});
+
+let roomCounter = 0;
+beforeEach(async () => {
+  const room = `ROOM${++roomCounter}`; // a fresh room per test
+  for (const x of [a, b]) {
+    for (const p of x.context.pages()) await p.close();
+    await x.worker.evaluate((s) => chrome.storage.local.set(s), { relayUrl, room, enabled: true });
+  }
+});
+
+async function eventually(fn, expected, timeout = 6000) {
+  const end = Date.now() + timeout;
+  let last;
+  while (Date.now() < end) {
+    last = await fn();
+    try {
+      assert.deepEqual(last, expected);
+      return;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.deepEqual(last, expected);
+}
+
+const status = (x) => () => x.worker.evaluate(async () => {
+  const { watchStatus } = await chrome.storage.local.get("watchStatus");
+  return watchStatus && `${watchStatus.state}:${watchStatus.partners}`;
+});
+
+// Open the same show on both computers and start it playing.
+async function openBoth(url = NETFLIX) {
+  await eventually(status(a), "connected:1");
+  await eventually(status(b), "connected:1");
+  const pages = [];
+  for (const x of [a, b]) {
+    const page = await x.context.newPage();
+    await page.goto(url);
+    await page.waitForFunction(() => document.querySelector("[data-quietsync-pill]"));
+    await page.evaluate((s) => fake.fakePlaying("show", s), SHOW_SECONDS);
+    pages.push(page);
+  }
+  // Let each side hear the other's state.
+  await new Promise((r) => setTimeout(r, 2500));
+  return pages;
+}
+
+const paused = (page) => () => page.evaluate(() => document.getElementById("show").paused);
+const notice = (page) => () => page.evaluate(() => fake.noticeText());
+const time = (page) => page.evaluate(() => document.getElementById("show").currentTime);
+
+test("both browsers join the room and see each other", async () => {
+  await eventually(status(a), "connected:1");
+  await eventually(status(b), "connected:1");
+});
+
+test("pause and play on one computer follow on the other", async () => {
+  const [pa, pb] = await openBoth();
+  assert.equal(await paused(pb)(), false);
+
+  await pa.evaluate(() => document.getElementById("show").pause());
+  await eventually(paused(pb), true);
+
+  await pa.evaluate(() => document.getElementById("show").play());
+  await eventually(paused(pb), false);
+
+  await pb.evaluate(() => document.getElementById("show").pause());
+  await eventually(paused(pa), true);
+});
+
+test("whoever is not in an ad waits for the other's ad to finish", async () => {
+  const [pa, pb] = await openBoth();
+  await pa.evaluate(() => fake.showAd());
+  await eventually(paused(pb), true);
+  await eventually(notice(pb), "Waiting for your partner's ad to finish…");
+
+  await pa.evaluate(() => fake.endAd());
+  await eventually(paused(pb), false);
+  await eventually(notice(pb), null);
+});
+
+test("pressing play during the wait is respected", async () => {
+  const [pa, pb] = await openBoth();
+  await pa.evaluate(() => fake.showAd());
+  await eventually(paused(pb), true);
+  await pb.evaluate(() => document.getElementById("show").play());
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(await paused(pb)(), false, "held again after the user pressed play");
+});
+
+test("after a seek both see the notice, and Jump moves only whoever clicks it", async () => {
+  const [pa, pb] = await openBoth(YOUTUBE);
+  await pb.evaluate(() => (document.getElementById("show").currentTime += 60));
+
+  await eventually(async () => /ahead of your partner/.test((await notice(pb)()) || ""), true);
+  await eventually(async () => /behind your partner/.test((await notice(pa)()) || ""), true);
+  const aBefore = await time(pa);
+
+  await pb.click("[data-quietsync-notice] [data-jump]");
+  const diff = Math.abs((await time(pb)) - (await time(pa)));
+  assert.ok(diff < 3, `still ${diff}s apart after Jump`);
+  assert.ok((await time(pa)) - aBefore < 5, "the other player must not move");
+  await eventually(notice(pa), null);
+  await eventually(notice(pb), null);
+});
+
+test("on Netflix, Jump seeks through Netflix's own player", async () => {
+  const [pa, pb] = await openBoth(NETFLIX);
+  await pa.evaluate(() => (document.getElementById("show").currentTime += 60));
+  await eventually(async () => /behind your partner/.test((await notice(pb)()) || ""), true);
+  await pb.click("[data-quietsync-notice] [data-jump]");
+  await eventually(async () => (await pb.evaluate(() => fake.seeks.length)) === 1, true);
+  const target = await pb.evaluate(() => fake.seeks[0] / 1000);
+  assert.ok(Math.abs(target - (await time(pa))) < 3, `sought to ${target}`);
+});
+
+test("closing the notice hides it until the gap changes", async () => {
+  const [pa, pb] = await openBoth(YOUTUBE);
+  await pb.evaluate(() => (document.getElementById("show").currentTime += 60));
+  await eventually(async () => (await notice(pb)()) !== null, true);
+  await pb.click("[data-quietsync-notice] [data-close]");
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.equal(await notice(pb)(), null);
+  await pb.evaluate(() => (document.getElementById("show").currentTime += 60));
+  await eventually(async () => (await notice(pb)()) !== null, true);
+});
+
+test("different shows are never linked", async () => {
+  await eventually(status(a), "connected:1");
+  const pa = await a.context.newPage();
+  await pa.goto(YOUTUBE);
+  const pb = await b.context.newPage();
+  await pb.goto("https://www.youtube.com/watch?v=other");
+  for (const p of [pa, pb]) {
+    await p.waitForFunction(() => document.querySelector("[data-quietsync-pill]"));
+    await p.evaluate((s) => fake.fakePlaying("show", s), SHOW_SECONDS);
+  }
+  await new Promise((r) => setTimeout(r, 2500));
+  await pa.evaluate(() => document.getElementById("show").pause());
+  await pa.evaluate(() => fake.showAd());
+  await new Promise((r) => setTimeout(r, 2000));
+  assert.equal(await paused(pb)(), false);
+  assert.equal(await notice(pb)(), null);
+});
+
+test("leaving the room unlinks the players", async () => {
+  const [pa, pb] = await openBoth();
+  await b.worker.evaluate(() => chrome.storage.local.set({ room: "" }));
+  await eventually(status(a), "connected:0");
+  await pa.evaluate(() => document.getElementById("show").pause());
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(await paused(pb)(), false);
+});

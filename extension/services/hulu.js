@@ -6,6 +6,7 @@
 
 globalThis.QuietSyncService = {
   id: "hulu",
+  stitchedAds: true, // ads play inside the show's own stream
   name: "Hulu",
   badgeHint: "its ad countdown bar (AdUnitView__adBar)",
   isAdPlaying() {

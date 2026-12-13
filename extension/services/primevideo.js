@@ -13,6 +13,7 @@ function quietSyncVisibleWithText(el) {
 
 globalThis.QuietSyncService = {
   id: "primevideo",
+  stitchedAds: true, // ads play inside the show's own stream
   name: "Prime Video",
   badgeHint: "its ad timer (atvwebplayersdk-ad-timer)",
   isAdPlaying() {

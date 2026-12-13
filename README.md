@@ -30,7 +30,25 @@ Each service draws something on screen during an ad break: a badge, a countdown 
 - **Status pill.** A small pill in the top-left corner of the player page shows the same state outside fullscreen. Click it to hide it until the next page load.
 - **Debug logging.** Right-click the toolbar icon and tick "Debug logging". The streaming tab's console (View > Developer > JavaScript Console) then logs each state change and warns when a short video plays with no ad detected, listing nearby text that looks like an ad marker. That is what it looks like when a service changes its player, and the logged text shows what that service's file in `extension/services/` needs to match.
 
+- **Watch together.** Right-click the toolbar icon and choose "Watch together…". See the next section.
+
 Tip: pin the extension (puzzle-piece icon in the toolbar > pin) so the badge is always visible.
+
+## Watch together
+
+Two people on different computers, each signed in to their own account on the same service, can link their players.
+
+- **Play and pause are linked.** When one of you pauses or plays, the other's player does too.
+- **Ads are waited out.** Your two accounts get different ads of different lengths. While one of you is in an ad, the other's show pauses with a "Waiting for your partner's ad to finish…" notice and picks up when the ad ends. If you press play while waiting, it lets you go on.
+- **Drift is flagged, never fixed behind your back.** If you end up more than 8 seconds apart, for example because one of you skipped ahead, you both see "You're 1 min ahead of your partner" with a **Jump to partner** button. Whoever clicks it moves their own player to the other's spot. The other player doesn't move. Click × to hide the notice until the gap changes.
+- **Only the same show is linked.** If you're on different titles or services, nothing happens.
+
+To set it up:
+
+1. Deploy the relay once. It's a small, free Cloudflare Worker in `relay/` that passes messages between your two browsers; `relay/README.md` has the steps. It stores nothing and never sees your accounts. Only play, pause, ad on/off, show position and which title page you're on pass through it.
+2. Both of you load QuietSync (see Install below) and open "Watch together…" from the toolbar icon's right-click menu.
+3. Both paste the same relay address. One clicks **Start a room** and sends the code to the other, who enters it and clicks **Join**. The page says "Your partner is here" once you're linked.
+4. Open the same episode on both computers.
 
 ## Install
 
@@ -44,13 +62,13 @@ The extension is not in the Chrome Web Store, so it is loaded from this folder.
 
 After changing any file, click the reload arrow on the extension's card in `chrome://extensions` and refresh the streaming tab.
 
-Upgrading from 0.3: 0.4 adds new sites, so Chrome may turn the extension off until you accept the new site access on its card in `chrome://extensions`.
+Upgrading from 0.3: 0.4 and later add new sites, so Chrome may turn the extension off until you accept the new site access on its card in `chrome://extensions`.
 
 Upgrading from 0.2: the files moved into `extension/`, so remove the old card in `chrome://extensions` and load the `extension` folder again.
 
 ## Tests
 
-The tests load the real extension into Chromium and drive a fake player page served at each supported service's address. Every request is answered locally, so nothing is sent to any streaming service and no account is needed. They cover muting and unmuting, leaving your own mutes alone, each service's ad marker and look-alikes that must not count, the on/off toggle and toolbar badge, the pill, and debug logging.
+The tests load the real extension into Chromium and drive a fake player page served at each supported service's address. Every request is answered locally, so nothing is sent to any streaming service and no account is needed. They cover muting and unmuting, leaving your own mutes alone, each service's ad marker and look-alikes that must not count, the on/off toggle and toolbar badge, the pill, and debug logging. Watch together is tested with two separate browsers joined through a stand-in relay on this machine, and the relay's own forwarding rules are tested without Cloudflare.
 
 ```bash
 npm install
@@ -70,9 +88,12 @@ The tests check the extension's own logic. They cannot tell you whether a servic
 
 ## Files
 
-- `extension/manifest.json`: extension manifest (Manifest V3). Permissions: `storage` for the on/off and debug settings, `contextMenus` for the right-click menu. It runs only on the sites in the table above and collects nothing.
+- `extension/manifest.json`: extension manifest (Manifest V3). Permissions: `storage` for the on/off and debug settings, `contextMenus` for the right-click menu. It runs only on the sites in the table above and collects nothing. Watch together talks only to the relay address you enter.
 - `extension/core.js`: muting, the pill and state reports, the same for every service.
-- `extension/services/`: one small file per service saying how to spot its ads. Adding a service means a new file here, a `content_scripts` entry in the manifest, and its marker in `test/fixture.html`.
+- `extension/together.js`: watch together in the player tab (linked play and pause, waiting out ads, the drift notice).
+- `extension/watch.html`, `extension/watch-page.js`: the Watch together page, where you set the relay and the room.
+- `extension/services/`: one small file per service saying how to spot its ads. `netflix-page.js` lets "Jump to partner" use Netflix's own player, since Netflix errors out if an extension moves its video directly.
+- `relay/`: the relay server for watch together, a Cloudflare Worker. Adding a service means a new file here, a `content_scripts` entry in the manifest, and its marker in `test/fixture.html`.
 - `extension/background.js`: toolbar click, right-click menu and badge.
 - `extension/icons/`: toolbar and extension icons.
 - `test/`: the automated tests and the fake player page.
@@ -84,6 +105,8 @@ The tests check the extension's own logic. They cannot tell you whether a servic
 - **Hulu is moving into Disney+.** Disney is folding Hulu into the Disney+ app. If Hulu shows play on disneyplus.com instead of hulu.com, they will need a Disney+ adapter.
 - **Prime Video on amazon.com** is covered only under `/gp/video/`. A video started from another amazon.com page is not.
 - **English only on Netflix.** Its badge is matched as English text, so other display languages need a different pattern. The other services' markers do not depend on language.
+- **Watch together is new and untested on the real sites.** The tests run two browsers through a local relay against fake players. Jump on Netflix depends on an internal Netflix player interface that Netflix could change.
+- **Watch together positions are approximate on Hulu, HBO Max and Prime Video.** Those services put ads inside the show's own video, so QuietSync subtracts the ad time it saw in your tab. If you skip past an ad break by seeking, the drift notice can be off by that ad's length.
 - **Browser playback only.** It does nothing for the apps on a TV, phone or streaming stick.
 
 ## Related

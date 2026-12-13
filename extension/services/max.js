@@ -11,6 +11,7 @@ function quietSyncVisibleWithText(el) {
 
 globalThis.QuietSyncService = {
   id: "max",
+  stitchedAds: true, // ads play inside the show's own stream
   name: "HBO Max",
   badgeHint: 'its ad timer (data-testid="player-ux-ad-timer")',
   isAdPlaying() {

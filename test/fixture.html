@@ -51,11 +51,26 @@
         v.src = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
         await v.play();
       },
+      noticeText() {
+        const n = document.querySelector("[data-quietsync-notice]");
+        return n ? n.querySelector("[data-text]").textContent : null;
+      },
+      seeks: [],
       pillText() {
         const p = document.querySelector("[data-quietsync-pill]");
         return p ? p.textContent : null;
       },
     };
+    // Stand-in for Netflix's own player controls, which watch together uses to seek.
+    if (location.hostname === "www.netflix.com") {
+      const player = {
+        seek(ms) { fake.seeks.push(ms); document.getElementById("show").currentTime = ms / 1000; },
+      };
+      window.netflix = { appContext: { state: { playerApp: { getAPI: () => ({ videoPlayer: {
+        getAllPlayerSessionIds: () => ["session1"],
+        getVideoPlayerBySessionId: () => player,
+      } }) } } } };
+    }
   </script>
 </body>
 </html>

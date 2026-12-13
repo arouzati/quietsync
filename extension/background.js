@@ -10,6 +10,7 @@
 
 const DEFAULTS = { enabled: true, debug: false };
 const DEBUG_MENU_ID = "debug-logging";
+const WATCH_MENU_ID = "watch-together";
 
 async function getSettings() {
   return chrome.storage.local.get(DEFAULTS);
@@ -74,6 +75,7 @@ chrome.runtime.onInstalled.addListener(async () => {
       checked: debug,
       contexts: ["action"],
     });
+    chrome.contextMenus.create({ id: WATCH_MENU_ID, title: "Watch together…", contexts: ["action"] });
   });
   await applyGlobalBadge(enabled);
 });
@@ -95,3 +97,119 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 
 // Exposed for the automated tests, which cannot click the toolbar.
 self.quietSync = { toggleEnabled, setEnabled, getSettings };
+
+// ---------------------------------------------------------------------------
+// Watch together: one WebSocket to the relay (relay/worker.js) while a room is
+// set, shared by every player tab. Player tabs connect a "watch" port; what they
+// send goes to the relay, and what the relay sends goes to every player tab.
+// Settings (chrome.storage.local): relayUrl, room. Status for the Watch
+// together page and the pill: watchStatus = { state, partners, error }.
+
+const PING_EVERY_MS = 20000; // also keeps this service worker alive while in a room
+const watchPorts = new Set();
+let socket = null;
+let socketKey = "";
+let pingTimer = null;
+let retryTimer = null;
+let retryDelay = 1000;
+let partners = 0;
+
+function setWatchStatus(status) {
+  chrome.storage.local.set({ watchStatus: { partners, ...status } });
+  for (const port of watchPorts) port.postMessage({ type: "status", partners, ...status });
+}
+
+function closeSocket() {
+  clearInterval(pingTimer);
+  clearTimeout(retryTimer);
+  pingTimer = retryTimer = null;
+  if (socket) {
+    socket.onclose = null;
+    socket.close();
+  }
+  socket = null;
+  socketKey = "";
+  partners = 0;
+}
+
+async function syncSocket() {
+  const { relayUrl, room } = await chrome.storage.local.get({ relayUrl: "", room: "" });
+  const key = relayUrl && room ? `${relayUrl.replace(/\/+$/, "")}/room/${room}` : "";
+  if (key === socketKey && socket) return;
+  closeSocket();
+  if (!key) return setWatchStatus({ state: "off" });
+  socketKey = key;
+  setWatchStatus({ state: "connecting" });
+  let ws;
+  try {
+    ws = new WebSocket(key);
+  } catch (e) {
+    socketKey = "";
+    return setWatchStatus({ state: "error", error: `Bad relay address: ${e.message}` });
+  }
+  socket = ws;
+  ws.onopen = () => {
+    retryDelay = 1000;
+    setWatchStatus({ state: "connected" });
+    // Ask whoever is already in the room to say so.
+    ws.send(JSON.stringify({ type: "hello" }));
+    pingTimer = setInterval(() => ws.readyState === 1 && ws.send("ping"), PING_EVERY_MS);
+  };
+  ws.onmessage = (event) => {
+    if (event.data === "pong") return;
+    let msg;
+    try {
+      msg = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    if (msg.type === "hello") {
+      partners = Math.max(partners, 1);
+      ws.send(JSON.stringify({ type: "here" }));
+      setWatchStatus({ state: "connected" });
+    } else if (msg.type === "here" || msg.type === "peer-joined") {
+      partners = Math.max(partners, 1);
+      setWatchStatus({ state: "connected" });
+    } else if (msg.type === "peer-left") {
+      partners = 0;
+      setWatchStatus({ state: "connected" });
+    }
+    for (const port of watchPorts) port.postMessage({ type: "partner", msg });
+  };
+  ws.onclose = () => {
+    if (socket !== ws) return;
+    clearInterval(pingTimer);
+    socket = null;
+    partners = 0;
+    setWatchStatus({ state: "connecting", error: "Lost the relay, retrying" });
+    retryTimer = setTimeout(() => {
+      socketKey = "";
+      syncSocket();
+    }, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 30000);
+  };
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "watch") return;
+  watchPorts.add(port);
+  port.onDisconnect.addListener(() => watchPorts.delete(port));
+  port.onMessage.addListener((msg) => {
+    if (socket && socket.readyState === 1) socket.send(JSON.stringify(msg));
+  });
+  chrome.storage.local.get({ watchStatus: { state: "off", partners: 0 } }).then(({ watchStatus }) =>
+    port.postMessage({ type: "status", ...watchStatus, partners })
+  );
+  syncSocket();
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && (changes.relayUrl || changes.room)) syncSocket();
+});
+
+chrome.contextMenus.onClicked.addListener((info) => {
+  if (info.menuItemId === WATCH_MENU_ID) chrome.runtime.openOptionsPage();
+});
+
+syncSocket();
+self.quietSync.syncSocket = syncSocket;
