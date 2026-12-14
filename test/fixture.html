@@ -20,6 +20,7 @@
         "www.youtube.com": () => { document.getElementById("movie_player").classList.add("ad-showing"); return ""; },
         "www.hulu.com": () => '<div class="AdUnitView__adBar"><span class="AdUnitView__adBar__timer">0:30</span></div>',
         "play.hbomax.com": (n, of) => `<div data-testid="player-ux-ad-timer"><span>${n} of ${of}</span> <span>:25</span></div>`,
+        "www.hbomax.com": (n, of) => `<div data-testid="player-ux-ad-timer"><span>${n} of ${of}</span> <span>:25</span></div>`,
         "www.amazon.com": () => '<div class="atvwebplayersdk-ad-timer"><span class="atvwebplayersdk-ad-timer-text">Ad 0:20</span></div>',
         "www.primevideo.com": () => '<div class="atvwebplayersdk-ad-timer"><span class="atvwebplayersdk-ad-timer-text">Ad 0:20</span></div>',
       },

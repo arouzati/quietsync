@@ -56,7 +56,7 @@
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://play.hbomax.com/*", "https://play.max.com/*"],
+      "matches": ["https://www.hbomax.com/*", "https://play.hbomax.com/*", "https://play.max.com/*"],
       "js": ["services/max.js", "core.js", "together.js", "pip.js"],
       "run_at": "document_idle"
     },
