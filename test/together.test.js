@@ -395,6 +395,28 @@ async function restoreSockets(x) {
   await x.worker.evaluate(() => globalThis.RealWebSocket && (globalThis.WebSocket = RealWebSocket));
 }
 
+const statusText = (x) => () => x.worker.evaluate(async () => (await chrome.storage.local.get("watchStatus")).watchStatus.error || "");
+
+test("after the connection drops, both reconnect on their own and stay linked", async () => {
+  const [pa, pb] = await openBoth();
+  for (const c of relay.clients) c.terminate(); // the connection dies under both
+  await eventually(async () => /Reconnecting/.test(await statusText(a)()), true);
+  await eventually(status(a), "connected:1", 10000);
+  await eventually(status(b), "connected:1", 10000);
+  await new Promise((r) => setTimeout(r, 1500));
+  await pa.evaluate(() => document.getElementById("show").pause());
+  await eventually(paused(pb), true);
+});
+
+test("offline: says so, and reconnects as soon as the internet is back", async () => {
+  await eventually(status(a), "connected:1");
+  await a.context.setOffline(true);
+  for (const c of relay.clients) c.terminate();
+  await eventually(async () => /No internet/.test(await statusText(a)()), true);
+  await a.context.setOffline(false);
+  await eventually(status(a), "connected:1", 4000);
+});
+
 test("with no relay address set, the built-in relay is used", async () => {
   await redirectSockets(a);
   try {
