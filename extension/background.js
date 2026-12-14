@@ -115,6 +115,31 @@ let socketKey = "";
 let pingTimer = null;
 let retryTimer = null;
 let retryDelay = 1000;
+let lastHeard = 0; // when the relay last sent anything (a pong counts)
+const DEAD_AFTER_MS = 2.5 * PING_EVERY_MS; // no word from the relay this long: the connection is dead
+const MAX_RETRY_MS = 15000;
+const OFFLINE_TEXT = "No internet connection. Will reconnect when it's back…";
+const RECONNECTING_TEXT = "Connection lost. Reconnecting…";
+
+// Try again later, keeping the room. Waits grow 1, 2, 4… up to MAX_RETRY_MS;
+// coming back online retries at once (see the "online" listener).
+function scheduleRetry(error) {
+  clearInterval(pingTimer);
+  clearTimeout(retryTimer);
+  pingTimer = null;
+  if (socket) {
+    socket.onclose = socket.onerror = socket.onmessage = socket.onopen = null;
+    try {
+      socket.close();
+    } catch {}
+  }
+  socket = null;
+  socketKey = "";
+  partners = 0;
+  setWatchStatus({ state: "connecting", error });
+  retryTimer = setTimeout(syncSocket, retryDelay);
+  retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
+}
 let partners = 0;
 
 function setWatchStatus(status) {
@@ -143,6 +168,7 @@ async function syncSocket() {
   if (key === socketKey && socket) return;
   closeSocket();
   if (!key) return setWatchStatus({ state: "off" });
+  if (navigator.onLine === false) return scheduleRetry(OFFLINE_TEXT); // don't even try
   socketKey = key;
   setWatchStatus({ state: "connecting" });
   let ws;
@@ -155,12 +181,19 @@ async function syncSocket() {
   socket = ws;
   ws.onopen = () => {
     retryDelay = 1000;
+    lastHeard = Date.now();
     setWatchStatus({ state: "connected" });
     // Ask whoever is already in the room to say so.
     ws.send(JSON.stringify({ type: "hello" }));
-    pingTimer = setInterval(() => ws.readyState === 1 && ws.send("ping"), PING_EVERY_MS);
+    pingTimer = setInterval(() => {
+      // A connection can die without closing (sleep, Wi-Fi change): if the
+      // relay has gone quiet, drop it and reconnect.
+      if (Date.now() - lastHeard > DEAD_AFTER_MS) return scheduleRetry(RECONNECTING_TEXT);
+      if (ws.readyState === 1) ws.send("ping");
+    }, PING_EVERY_MS);
   };
   ws.onmessage = (event) => {
+    lastHeard = Date.now();
     if (event.data === "pong") return;
     let msg;
     try {
@@ -183,17 +216,20 @@ async function syncSocket() {
   };
   ws.onclose = () => {
     if (socket !== ws) return;
-    clearInterval(pingTimer);
-    socket = null;
-    partners = 0;
-    setWatchStatus({ state: "connecting", error: "Lost the relay, retrying" });
-    retryTimer = setTimeout(() => {
-      socketKey = "";
-      syncSocket();
-    }, retryDelay);
-    retryDelay = Math.min(retryDelay * 2, 30000);
+    scheduleRetry(navigator.onLine === false ? OFFLINE_TEXT : RECONNECTING_TEXT);
   };
 }
+
+// Back online: reconnect now instead of waiting out the retry timer.
+self.addEventListener("online", () => {
+  if (socket) return;
+  clearTimeout(retryTimer);
+  retryDelay = 1000;
+  syncSocket();
+});
+self.addEventListener("offline", () => {
+  if (socket) scheduleRetry(OFFLINE_TEXT);
+});
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "watch") return;
