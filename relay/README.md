@@ -4,6 +4,8 @@ Watch together needs both browsers to reach a small relay that passes messages b
 
 The extension already uses a deployed copy at `wss://quietsync-relay.qs-watch.workers.dev`, so you only need this folder to redeploy that relay (`npx wrangler deploy` here) or to run your own. If you run your own, both people enter its address under **Advanced** on the Watch together page.
 
+It also serves the page that invite links open (`/join`). The room code is after `#` in those links, which browsers never send to a server.
+
 It stores nothing and can't read what it carries. Browsers send it end-to-end encrypted messages (keyed by the room code, which the relay never sees) and it forwards them to the other browsers in the same room, plus a notice when someone joins or leaves. Your streaming accounts never touch it.
 
 ## Deploy (once, about five minutes)

@@ -19,6 +19,10 @@
 // - "ping" is answered by Cloudflare without waking the room, so idle rooms
 //   cost nothing.
 //
+// It also serves the invite page at GET /join (see INVITE_PAGE below). Invite
+// links carry the room code after "#", which browsers never send to a server,
+// so the relay doesn't learn it from them either.
+//
 // Deploy: see relay/README.md.
 
 const MAX_PEERS = 4; // two people, plus room for a reconnect before the old socket times out
@@ -41,9 +45,56 @@ function allowedOrigin(origin, env) {
   return origin.startsWith("chrome-extension://");
 }
 
+// Where people without QuietSync get it. Keep in step with QS_INSTALL_URL in
+// extension/share.js.
+const INSTALL_URL = "https://github.com/arouzati/quietsync";
+
+// Shown to whoever opens an invite link. With QuietSync installed, its
+// invite.js content script hides #install, shows #installed, and opens the
+// Watch together page. No scripts of its own, nothing loaded from elsewhere.
+export const INVITE_PAGE = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Watch together with QuietSync</title>
+<style>
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 520px; margin: 48px auto; padding: 0 20px; color: #222; }
+  h1 { font-size: 24px; }
+  .hint { color: #5f6368; font-size: 14px; }
+  a.button { display: inline-block; background: #0f3460; color: #fff; padding: 10px 16px; border-radius: 8px; text-decoration: none; }
+  #installed { padding: 12px 14px; border-radius: 8px; background: #e6f4ea; }
+</style>
+</head>
+<body>
+<h1>You're invited to watch together</h1>
+<p>Your partner wants to watch a show with you using QuietSync, a Chrome extension that keeps two people's players in step and mutes the ads. You each use your own streaming account.</p>
+<p id="installed" hidden></p>
+<div id="install">
+  <p><strong>1.</strong> Get QuietSync for Chrome on a computer.</p>
+  <p><a class="button" href="${INSTALL_URL}">Get QuietSync</a></p>
+  <p><strong>2.</strong> Open this invite link again, from the message your partner sent. QuietSync picks up the room from it.</p>
+</div>
+<p class="hint">The room code is only in your link, after the #. This page's server never receives it, and what the two of you send each other is end-to-end encrypted.</p>
+</body>
+</html>
+`;
+
+const INVITE_HEADERS = {
+  "Content-Type": "text/html; charset=utf-8",
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  "Cache-Control": "public, max-age=300",
+};
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/join" && (request.method === "GET" || request.method === "HEAD")) {
+      return new Response(request.method === "HEAD" ? null : INVITE_PAGE, { headers: INVITE_HEADERS });
+    }
     const match = ROOM_PATTERN.exec(url.pathname);
     if (!match) return new Response("QuietSync relay.", { status: 404 });
     if (request.headers.get("Upgrade") !== "websocket") {

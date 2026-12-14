@@ -154,3 +154,21 @@ test("protocol: codes, relay addresses and encryption", async () => {
   const tampered = { ...sealed, ct: sealed.ct.slice(0, -4) + (sealed.ct.endsWith("AAAA") ? "BBBB" : "AAAA") };
   assert.equal(await p.qsOpen(one.key, tampered), null);
 });
+
+test("GET /join serves the invite page, locked down, with nothing about the room in it", async () => {
+  const mod = await load();
+  const res = await mod.default.fetch(new Request("https://r.example/join"), {});
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("Content-Type"), /^text\/html/);
+  assert.match(res.headers.get("Content-Security-Policy"), /default-src 'none'/);
+  assert.equal(res.headers.get("Referrer-Policy"), "no-referrer");
+  const html = await res.text();
+  assert.equal(html, mod.INVITE_PAGE);
+  assert.match(html, /id="install"/);
+  assert.match(html, /id="installed" hidden/);
+  assert.doesNotMatch(html, /<script/i);
+  // The install link matches the extension's.
+  assert.ok(html.includes(`href="${require("../extension/share.js").QS_INSTALL_URL}"`));
+  const post = await mod.default.fetch(new Request("https://r.example/join", { method: "POST" }), {});
+  assert.equal(post.status, 404);
+});

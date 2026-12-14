@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "QuietSync",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Mutes Netflix, YouTube, Hulu, HBO Max and Prime Video in the browser while an ad is playing, and unmutes when the show returns. Optional watch together keeps two people in step. Not affiliated with any of them.",
   "permissions": ["storage", "contextMenus", "scripting", "activeTab"],
   "commands": {
@@ -63,6 +63,11 @@
     {
       "matches": ["https://www.primevideo.com/*", "https://www.amazon.com/gp/video/*"],
       "js": ["services/primevideo.js", "core.js", "together.js", "pip.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://quietsync-relay.qs-watch.workers.dev/join*"],
+      "js": ["protocol.js", "share.js", "invite.js"],
       "run_at": "document_idle"
     }
   ]

@@ -15,11 +15,19 @@
     details { margin-top: 28px; }
     summary { cursor: pointer; color: #5f6368; }
     .hint { color: #5f6368; font-size: 13px; }
+    #invited { padding: 4px 14px 14px; border-radius: 8px; background: #e8f0fe; margin-bottom: 16px; }
   </style>
 </head>
 <body>
   <h1>Watch together</h1>
   <p class="hint">Pair with someone on another computer who is watching the same show on the same service. Play and pause stay linked, whoever finishes their ad first waits for the other, and if you drift apart you both get a button to jump to the other person's spot.</p>
+
+  <div id="invited" hidden>
+    <p><strong>You were invited to watch together.</strong> Room code: <span class="room" id="invited-code"></span></p>
+    <p class="hint" id="invited-hint">Check this matches the code your partner sent, then join.</p>
+    <button id="accept">Join this room</button>
+    <button id="decline">Not now</button>
+  </div>
 
   <div id="out">
     <button id="start">Start a room</button>
@@ -29,7 +37,8 @@
   </div>
   <div id="in" hidden>
     <p>Room code: <span class="room" id="room"></span></p>
-    <p class="hint">Send this code to the other person. They type it into "Join with a code" on their own Watch together page.</p>
+    <p class="hint">Send the invite link to the other person, in iMessage or anywhere. With QuietSync installed, it opens their Watch together page with this room ready to join; without it, the link shows them how to get QuietSync. Or send just the code, which they type into "Join with a code".</p>
+    <button id="copy-link">Copy invite link</button>
     <button id="copy">Copy code</button>
     <button id="leave">Leave room</button>
   </div>
@@ -43,6 +52,7 @@
     <p class="hint">Leave this empty to use QuietSync's built-in relay. Only fill it in if you run your own relay (see <code>relay/README.md</code>), and then both of you must enter the same address.</p>
   </details>
   <script src="protocol.js"></script>
+  <script src="share.js"></script>
   <script src="watch-page.js"></script>
 </body>
 </html>
