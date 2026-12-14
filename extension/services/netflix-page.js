@@ -19,7 +19,7 @@ function netflixPlayer() {
 window.addEventListener("message", (event) => {
   if (event.source !== window || !event.data || event.data.quietsync !== "seek") return;
   const seconds = Number(event.data.seconds);
-  if (!Number.isFinite(seconds) || seconds < 0) return;
+  if (!Number.isFinite(seconds) || seconds < 0 || seconds > 7 * 24 * 3600) return;
   try {
     netflixPlayer().seek(Math.round(seconds * 1000));
   } catch (e) {

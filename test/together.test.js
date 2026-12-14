@@ -7,6 +7,7 @@ const { test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const fs = require("node:fs");
+const { pathToFileURL } = require("node:url");
 const os = require("node:os");
 const { chromium } = require("playwright");
 const { WebSocketServer } = require("ws");
@@ -17,13 +18,19 @@ const NETFLIX = "https://www.netflix.com/watch/12345";
 const YOUTUBE = "https://www.youtube.com/watch?v=abc123";
 const SHOW_SECONDS = 300;
 
-// Same protocol as relay/worker.js: /room/<CODE>, forward to the others in the
-// room, announce joins and leaves, answer "ping" with "pong".
-function startRelay() {
+const protocol = require("../extension/protocol.js");
+
+// Same protocol as relay/worker.js: /v2/room/<ROOM ID>, forward only encrypted
+// envelopes (its own checkEnvelope) to the others in the room, announce joins
+// and leaves, answer "ping" with "pong". relayLog records everything browsers
+// send, to check the relay never sees anything readable.
+const relayLog = [];
+async function startRelay() {
+  const { checkEnvelope } = await import(pathToFileURL(path.resolve(__dirname, "..", "relay", "worker.js")));
   const wss = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   const rooms = new Map();
   wss.on("connection", (ws, req) => {
-    const m = /^\/room\/([A-Z0-9]{4,16})$/.exec(req.url);
+    const m = /^\/v2\/room\/([a-f0-9]{32})$/.exec(req.url);
     if (!m) return ws.close();
     const room = rooms.get(m[1]) || new Set();
     rooms.set(m[1], room);
@@ -33,7 +40,9 @@ function startRelay() {
     ws.on("message", (data) => {
       const msg = data.toString();
       if (msg === "ping") return ws.send("pong");
-      others(msg);
+      relayLog.push(msg);
+      const envelope = checkEnvelope(msg);
+      if (envelope) others(envelope);
     });
     ws.on("close", () => {
       room.delete(ws);
@@ -85,7 +94,7 @@ after(async () => {
 
 let roomCounter = 0;
 beforeEach(async () => {
-  const room = `ROOM${++roomCounter}`; // a fresh room per test
+  const room = `TESTROOM${++roomCounter}`; // a fresh room per test
   for (const x of [a, b]) {
     for (const p of x.context.pages()) await p.close();
     await x.worker.evaluate((s) => chrome.storage.local.set(s), { relayUrl, room, enabled: true });
@@ -421,9 +430,10 @@ test("with no relay address set, the built-in relay is used", async () => {
   await redirectSockets(a);
   try {
     await a.worker.evaluate(() => chrome.storage.local.set({ relayUrl: "", room: "DEFAULT1" }));
+    const { roomId } = await protocol.qsDeriveRoom("DEFAULT1");
     await eventually(
       () => a.worker.evaluate(() => socketUrls.at(-1)),
-      "wss://quietsync-relay.qs-watch.workers.dev/room/DEFAULT1"
+      `wss://quietsync-relay.qs-watch.workers.dev/v2/room/${roomId}`
     );
     await eventually(status(a), "connected:0");
   } finally {
@@ -458,4 +468,33 @@ test("the Watch together page joins with just a code", async () => {
     await restoreSockets(a);
     await restoreSockets(b);
   }
+});
+
+test("the relay sees only ciphertext: no room code, title or play/pause", async () => {
+  relayLog.length = 0;
+  const [pa, pb] = await openBoth();
+  await pa.evaluate(() => document.getElementById("show").pause());
+  await eventually(paused(pb), true);
+  assert.ok(relayLog.length > 3);
+  for (const m of relayLog) {
+    assert.match(m, /^\{"t":"e","iv":"[^"]+","ct":"[^"]+"\}$/);
+    assert.doesNotMatch(m, /netflix|control|pause|TESTROOM/i);
+  }
+});
+
+test("someone without the code can't control the room, even knowing its id", async () => {
+  const [pa, pb] = await openBoth();
+  const room = await a.worker.evaluate(async () => (await chrome.storage.local.get("room")).room);
+  const { roomId } = await protocol.qsDeriveRoom(room);
+  const { key: wrongKey } = await protocol.qsDeriveRoom("WRONGCODE1");
+  const intruder = new WebSocket(`${relayUrl}/v2/room/${roomId}`);
+  await new Promise((r, j) => ((intruder.onopen = r), (intruder.onerror = j)));
+  intruder.send(JSON.stringify({ type: "control", action: "pause" })); // plain text: the relay drops it
+  intruder.send(JSON.stringify({ type: "peer-left" }));
+  intruder.send(await protocol.qsSeal(wrongKey, { type: "control", action: "pause" })); // wrong key
+  await new Promise((r) => setTimeout(r, 1500));
+  intruder.close();
+  assert.equal(await paused(pa)(), false);
+  assert.equal(await paused(pb)(), false);
+  await eventually(status(a), "connected:1");
 });

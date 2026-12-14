@@ -24,7 +24,7 @@
   <div id="out">
     <button id="start">Start a room</button>
     <label for="code">Or join with a code</label>
-    <input id="code" maxlength="16" placeholder="ABC123">
+    <input id="code" maxlength="24" placeholder="ABCDE23456" autocomplete="off" spellcheck="false">
     <button id="join">Join</button>
   </div>
   <div id="in" hidden>
@@ -42,6 +42,7 @@
     <input id="relay" placeholder="Built-in relay">
     <p class="hint">Leave this empty to use QuietSync's built-in relay. Only fill it in if you run your own relay (see <code>relay/README.md</code>), and then both of you must enter the same address.</p>
   </details>
+  <script src="protocol.js"></script>
   <script src="watch-page.js"></script>
 </body>
 </html>
