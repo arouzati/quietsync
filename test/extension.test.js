@@ -130,7 +130,7 @@ test("re-mutes if the page unmutes during the ad", async () => {
 
 test("badge text variants that count as an ad", async () => {
   const page = await openPlayer();
-  for (const text of ["Ad 1 of 5", "Ads 2 of 3", "Ad1 of 5", "Ad · 1 of 5", "Ad 1/5", "AD 3 OF 4"]) {
+  for (const text of ["Ad 1 of 5", "Ads 2 of 3", "Ad1 of 5", "Ad · 1 of 5", "Ad 1/5", "AD 3 OF 4", "Ad 30", "Ad 0:25", "Ad\n22"]) {
     await page.evaluate((t) => fake.setOverlay(t), text);
     await eventually(muted(page), [true, true]).catch(() => assert.fail(`not detected: "${text}"`));
     await page.evaluate(() => fake.endAd());
@@ -140,11 +140,33 @@ test("badge text variants that count as an ad", async () => {
 
 test("text that must not count as an ad", async () => {
   const page = await openPlayer();
-  for (const text of ["Bad 1 of 5", "Episode 1 of 5", "Read 2 of 3", "Ad-free plan"]) {
+  for (const text of ["Bad 1 of 5", "Episode 1 of 5", "Read 2 of 3", "Ad-free plan", "Ad 30 days free", "Bad 30", "Chapter 30"]) {
     await page.evaluate((t) => fake.setOverlay(t), text);
     await new Promise((r) => setTimeout(r, 1200)); // a couple of checks
     assert.deepEqual(await muted(page)(), [false, false], `false positive: "${text}"`);
   }
+});
+
+test("Netflix: the ad info block counts as an ad even without badge text", async () => {
+  const page = await openPlayer();
+  for (const uia of ["ads-info-container", "ads-info-time"]) {
+    await page.evaluate((u) => fake.setHTML(`<div data-uia="${u}">&nbsp;</div>`), uia);
+    await eventually(muted(page), [true, true]).catch(() => assert.fail(`not detected: ${uia}`));
+    await page.evaluate(() => fake.setHTML(""));
+    await eventually(muted(page), [false, false]);
+  }
+});
+
+test("Netflix: an ad shown while paused never counts as an ad break", async () => {
+  const page = await openPlayer();
+  await page.evaluate(() =>
+    fake.setHTML(
+      '<div data-uia="pause-ad-container"><span>Ad 1 of 1</span>' +
+        '<div data-uia="ads-info-container"><span data-uia="ads-info-time">Ad 30</span></div></div>'
+    )
+  );
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.deepEqual(await muted(page)(), [false, false]);
 });
 
 test("turning it off unmutes and shows OFF; turning it on mutes again", async () => {
