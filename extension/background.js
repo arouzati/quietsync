@@ -90,10 +90,14 @@ chrome.contextMenus.onClicked.addListener((info) => {
 });
 
 chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (sender.id !== chrome.runtime.id) return;
   if (msg && msg.type === "state" && sender.tab && sender.tab.id != null) {
-    applyTabBadge(sender.tab.id, msg.state, msg.players || 0);
+    const players = Number.isInteger(msg.players) && msg.players >= 0 ? Math.min(msg.players, 99) : 0;
+    applyTabBadge(sender.tab.id, msg.state, players);
   }
 });
+
+importScripts("protocol.js"); // qsDeriveRoom, qsSeal, qsOpen, qsCleanMessage…
 
 // Exposed for the automated tests, which cannot click the toolbar.
 self.quietSync = { toggleEnabled, setEnabled, getSettings };
@@ -105,6 +109,10 @@ self.quietSync = { toggleEnabled, setEnabled, getSettings };
 // Settings (chrome.storage.local): room, and relayUrl, an optional override of
 // DEFAULT_RELAY_URL (empty means use the default). Status for the Watch
 // together page and the pill: watchStatus = { state, partners, error }.
+//
+// Everything sent to the relay is end-to-end encrypted with a key derived from
+// the room code, and the relay only ever sees a room id derived from it too
+// (see protocol.js). The relay can't read or forge what partners send.
 
 const DEFAULT_RELAY_URL = "wss://quietsync-relay.qs-watch.workers.dev";
 
@@ -160,14 +168,50 @@ function closeSocket() {
   partners = 0;
 }
 
+let roomKey = null; // AES-GCM key for the current room
+let syncGeneration = 0; // drops a syncSocket() that a later call has overtaken
+let sendChain = Promise.resolve(); // keeps encrypted sends and receives in order
+let receiveChain = Promise.resolve();
+const derivedRooms = new Map(); // room code -> qsDeriveRoom() promise (PBKDF2 is slow on purpose)
+
+function deriveRoom(code) {
+  if (!derivedRooms.has(code)) {
+    derivedRooms.clear();
+    derivedRooms.set(code, qsDeriveRoom(code));
+  }
+  return derivedRooms.get(code);
+}
+
+function sendToRelay(ws, msg) {
+  const clean = qsCleanMessage(msg);
+  if (!clean || !roomKey) return;
+  const key = roomKey;
+  sendChain = sendChain
+    .then(() => qsSeal(key, clean))
+    .then((sealed) => socket === ws && ws.readyState === 1 && ws.send(sealed))
+    .catch(() => {});
+}
+
 async function syncSocket() {
+  const generation = ++syncGeneration;
   const stored = await chrome.storage.local.get({ relayUrl: "", room: "" });
-  const room = stored.room;
-  const relayUrl = (stored.relayUrl || "").trim() || DEFAULT_RELAY_URL;
-  const key = room ? `${relayUrl.replace(/\/+$/, "")}/room/${room}` : "";
+  const room = qsNormalizeCode(stored.room);
+  const relayUrl = ((stored.relayUrl || "").trim() || DEFAULT_RELAY_URL).replace(/\/+$/, "");
+  if (room && !qsValidCode(room)) {
+    closeSocket();
+    return setWatchStatus({ state: "error", error: "That room code isn't valid. Leave the room and start or join a new one." });
+  }
+  if (room && !qsRelayUrlAllowed(relayUrl)) {
+    closeSocket();
+    return setWatchStatus({ state: "error", error: "A custom relay address must start with wss://." });
+  }
+  const derived = room ? await deriveRoom(room) : null;
+  if (generation !== syncGeneration) return;
+  const key = derived ? `${relayUrl}${QS_ROOM_PATH}${derived.roomId}` : "";
   if (key === socketKey && socket) return;
   closeSocket();
   if (!key) return setWatchStatus({ state: "off" });
+  roomKey = derived.key;
   if (navigator.onLine === false) return scheduleRetry(OFFLINE_TEXT); // don't even try
   socketKey = key;
   setWatchStatus({ state: "connecting" });
@@ -184,7 +228,7 @@ async function syncSocket() {
     lastHeard = Date.now();
     setWatchStatus({ state: "connected" });
     // Ask whoever is already in the room to say so.
-    ws.send(JSON.stringify({ type: "hello" }));
+    sendToRelay(ws, { type: "hello" });
     pingTimer = setInterval(() => {
       // A connection can die without closing (sleep, Wi-Fi change): if the
       // relay has gone quiet, drop it and reconnect.
@@ -194,30 +238,42 @@ async function syncSocket() {
   };
   ws.onmessage = (event) => {
     lastHeard = Date.now();
-    if (event.data === "pong") return;
-    let msg;
-    try {
-      msg = JSON.parse(event.data);
-    } catch {
-      return;
-    }
-    if (msg.type === "hello") {
-      partners = Math.max(partners, 1);
-      ws.send(JSON.stringify({ type: "here" }));
-      setWatchStatus({ state: "connected" });
-    } else if (msg.type === "here" || msg.type === "peer-joined") {
-      partners = Math.max(partners, 1);
-      setWatchStatus({ state: "connected" });
-    } else if (msg.type === "peer-left") {
-      partners = 0;
-      setWatchStatus({ state: "connected" });
-    }
-    for (const port of watchPorts) port.postMessage({ type: "partner", msg });
+    if (event.data === "pong" || typeof event.data !== "string") return;
+    const key = roomKey;
+    receiveChain = receiveChain.then(() => receiveFromRelay(ws, key, event.data)).catch(() => {});
   };
   ws.onclose = () => {
     if (socket !== ws) return;
     scheduleRetry(navigator.onLine === false ? OFFLINE_TEXT : RECONNECTING_TEXT);
   };
+}
+
+async function receiveFromRelay(ws, key, data) {
+  let raw;
+  try {
+    raw = JSON.parse(data);
+  } catch {
+    return;
+  }
+  // Plain text only from the relay itself (join/leave); everything else must
+  // decrypt with this room's key and pass the whitelist.
+  const msg = qsRelayNotice(raw) || qsCleanMessage(await qsOpen(key, raw));
+  if (!msg || socket !== ws) return;
+  if (msg.type === "hello") {
+    partners = Math.max(partners, 1);
+    sendToRelay(ws, { type: "here" });
+    setWatchStatus({ state: "connected" });
+  } else if (msg.type === "here" || msg.type === "peer-joined") {
+    partners = Math.max(partners, 1);
+    setWatchStatus({ state: "connected" });
+  } else if (msg.type === "peer-left") {
+    // Someone left, but maybe not our partner (an old connection of theirs
+    // timing out, say): ask whoever is still here to say so.
+    partners = 0;
+    setWatchStatus({ state: "connected" });
+    sendToRelay(ws, { type: "hello" });
+  }
+  for (const port of watchPorts) port.postMessage({ type: "partner", msg });
 }
 
 // Back online: reconnect now instead of waiting out the retry timer.
@@ -232,11 +288,12 @@ self.addEventListener("offline", () => {
 });
 
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== "watch") return;
+  // Only this extension's own player tabs (content scripts) take part.
+  if (port.name !== "watch" || !port.sender || port.sender.id !== chrome.runtime.id || !port.sender.tab) return;
   watchPorts.add(port);
   port.onDisconnect.addListener(() => watchPorts.delete(port));
   port.onMessage.addListener((msg) => {
-    if (socket && socket.readyState === 1) socket.send(JSON.stringify(msg));
+    if (socket && socket.readyState === 1) sendToRelay(socket, msg);
   });
   chrome.storage.local.get({ watchStatus: { state: "off", partners: 0 } }).then(({ watchStatus }) =>
     port.postMessage({ type: "status", ...watchStatus, partners })

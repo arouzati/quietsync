@@ -50,7 +50,7 @@ To set it up:
 2. One of you clicks **Start a room** and sends the code that appears (the **Copy code** button helps). The other types it into "Join with a code" and clicks **Join**. The page says "Your partner is here" once you're linked.
 3. Open the same episode on both computers.
 
-QuietSync comes with a relay already set up (`wss://quietsync-relay.qs-watch.workers.dev`), so there's no address to enter. The relay is a small Cloudflare Worker in `relay/` that passes messages between your two browsers. It stores nothing and never sees your accounts. Only play, pause, ad on/off, show position and which title page you're on pass through it. If you'd rather run your own, `relay/README.md` has the steps; then both of you enter its address under **Advanced** on the Watch together page.
+QuietSync comes with a relay already set up (`wss://quietsync-relay.qs-watch.workers.dev`), so there's no address to enter. The relay is a small Cloudflare Worker in `relay/` that passes messages between your two browsers. It stores nothing and never sees your accounts. What your two browsers send each other (play, pause, ad on/off, show position and which title page you're on) is end-to-end encrypted with a key made from the room code, so the relay only passes on scrambled messages it can't read. The room code itself never leaves your browser. See [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md). If you'd rather run your own, `relay/README.md` has the steps; then both of you enter its address under **Advanced** on the Watch together page.
 
 ## Install
 
@@ -97,8 +97,11 @@ The tests check the extension's own logic. They cannot tell you whether a servic
 - `extension/services/`: one small file per service saying how to spot its ads. `netflix-page.js` lets "Jump to partner" use Netflix's own player, since Netflix errors out if an extension moves its video directly.
 - `relay/`: the relay server for watch together, a Cloudflare Worker. Adding a service means a new file here, a `content_scripts` entry in the manifest, and its marker in `test/fixture.html`.
 - `extension/background.js`: toolbar click, right-click menu and badge.
+- `extension/protocol.js`: the watch-together wire protocol: room codes, end-to-end encryption, and the whitelist every partner message must pass.
 - `extension/icons/`: toolbar and extension icons.
 - `test/`: the automated tests and the fake player page.
+
+Upgrading to 0.6: watch together now encrypts everything and uses longer room codes, so both of you need 0.6 or later, and you'll need to start a new room. Rooms from 0.5 won't connect.
 
 ## Limits
 

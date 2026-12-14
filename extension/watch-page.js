@@ -2,12 +2,7 @@
 // It only edits chrome.storage.local; background.js connects to the relay.
 
 const $ = (id) => document.getElementById(id);
-const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O or 1/I mix-ups
-
-function newCode() {
-  const bytes = crypto.getRandomValues(new Uint8Array(6));
-  return [...bytes].map((b) => CODE_CHARS[b % CODE_CHARS.length]).join("");
-}
+// Room codes and relay checks come from protocol.js (loaded first).
 
 function describe(status, room) {
   if (!room) return "Not in a room.";
@@ -38,20 +33,20 @@ async function render() {
 async function enter(code) {
   // Empty means the built-in relay (background.js DEFAULT_RELAY_URL).
   const relayUrl = $("relay").value.trim();
-  if (relayUrl && !/^wss?:\/\//.test(relayUrl)) {
+  if (relayUrl && !qsRelayUrlAllowed(relayUrl)) {
     $("status").textContent = "A custom relay address starts with wss://. Leave it empty to use the built-in relay.";
     return;
   }
-  code = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (code.length < 4) {
-    $("status").textContent = "Room codes are at least 4 letters or digits.";
+  code = qsNormalizeCode(code);
+  if (!qsValidCode(code)) {
+    $("status").textContent = "Room codes are 8 to 16 letters or digits. Ask your partner to check theirs.";
     return;
   }
   await chrome.storage.local.set({ relayUrl, room: code });
 }
 
 $("relay").addEventListener("change", () => chrome.storage.local.set({ relayUrl: $("relay").value.trim() }));
-$("start").addEventListener("click", () => enter(newCode()));
+$("start").addEventListener("click", () => enter(qsNewCode()));
 $("join").addEventListener("click", () => enter($("code").value));
 $("code").addEventListener("keydown", (e) => e.key === "Enter" && enter($("code").value));
 $("copy").addEventListener("click", async () => {
