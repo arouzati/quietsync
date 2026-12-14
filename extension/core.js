@@ -16,6 +16,10 @@
 // - debug: right-click the icon > "Debug logging". Logs state changes to this
 //   tab's console, and flags short videos that play with no ad marker found,
 //   which is what it looks like when a service changes its player.
+//
+// Ad-free stats: each muted ad break is reported to background.js (count and
+// seconds), which keeps the totals in chrome.storage.local. Nothing leaves the
+// computer unless you share the stats card yourself.
 
 const service = globalThis.QuietSyncService;
 const CHECK_EVERY_MS = 500;
@@ -31,6 +35,12 @@ let enabled = true;
 let debug = false;
 let lastReported = "";
 let timer = null;
+// Ad-free stats for the break in progress.
+let breakMs = 0;
+let breakLastTick = 0;
+let inBreak = false;
+const MIN_BREAK_MS = 1000; // shorter than this is a flicker, not a break
+const MAX_TICK_MS = 2000; // a longer gap (sleep, throttled tab) isn't counted as ad time
 
 function log(...args) {
   if (debug) console.log("[QuietSync]", ...args);
@@ -111,6 +121,28 @@ function report(state, players) {
   }
 }
 
+// Ad-free stats: time an ad break while we keep it muted, report it when it ends.
+function countBreak(adOn) {
+  const now = Date.now();
+  if (adOn) {
+    if (inBreak) breakMs += Math.min(now - breakLastTick, MAX_TICK_MS);
+    inBreak = true;
+    breakLastTick = now;
+    return;
+  }
+  if (!inBreak) return;
+  inBreak = false;
+  if (breakMs >= MIN_BREAK_MS) {
+    try {
+      chrome.runtime.sendMessage({ type: "ad-break", service: service.name, seconds: Math.round(breakMs / 1000) }).catch(() => {});
+    } catch {}
+  }
+  breakMs = 0;
+}
+
+// A tab closed in the middle of a break still counts the part it muted.
+addEventListener("pagehide", () => countBreak(false));
+
 function releaseOurMutes() {
   for (const v of mutedByUs) v.muted = false;
   mutedByUs.clear();
@@ -142,6 +174,7 @@ function check() {
   const videos = [...document.querySelectorAll("video")];
 
   if (!enabled) {
+    countBreak(false);
     releaseOurMutes();
     hideStatus();
     report("off", videos.length);
@@ -149,6 +182,7 @@ function check() {
   }
 
   if (videos.length === 0) {
+    countBreak(false);
     mutedByUs.clear();
     hideStatus();
     report("idle", 0);
@@ -165,10 +199,12 @@ function check() {
         mutedByUs.add(v);
       }
     }
+    countBreak(true);
     showStatus(`QuietSync: AD, muted (${players})`, true);
     report("ad", videos.length);
   } else {
     // Only undo our own mutes. If you muted the player yourself, it stays muted.
+    countBreak(false);
     releaseOurMutes();
     showStatus(`QuietSync: on (${players})`, false);
     report("on", videos.length);

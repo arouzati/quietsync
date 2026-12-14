@@ -27,6 +27,8 @@ async function render() {
   $("out").hidden = !!s.room;
   $("in").hidden = !s.room;
   $("room").textContent = s.room;
+  // Invite links always use the built-in relay, so offer only the code with a custom one.
+  $("copy-link").hidden = !!s.relayUrl;
   $("status").textContent = describe(s.watchStatus, s.room);
 }
 
@@ -49,11 +51,40 @@ $("relay").addEventListener("change", () => chrome.storage.local.set({ relayUrl:
 $("start").addEventListener("click", () => enter(qsNewCode()));
 $("join").addEventListener("click", () => enter($("code").value));
 $("code").addEventListener("keydown", (e) => e.key === "Enter" && enter($("code").value));
-$("copy").addEventListener("click", async () => {
-  await navigator.clipboard.writeText($("room").textContent);
-  $("copy").textContent = "Copied";
-  setTimeout(() => ($("copy").textContent = "Copy code"), 1500);
+async function copy(button, text, label) {
+  await navigator.clipboard.writeText(text);
+  button.textContent = "Copied";
+  setTimeout(() => (button.textContent = label), 1500);
+}
+$("copy").addEventListener("click", () => copy($("copy"), $("room").textContent, "Copy code"));
+$("copy-link").addEventListener("click", () => copy($("copy-link"), qsInviteLink($("room").textContent), "Copy invite link"));
+
+// Opened from an invite link (background.js adds #join=<code>): ask first, since
+// joining lets whoever is in that room play and pause your show.
+let invitedCode = "";
+function showInvite() {
+  const m = /^#join=([A-Za-z0-9]{8,16})$/.exec(location.hash);
+  history.replaceState(null, "", location.pathname); // a reload shouldn't ask again
+  if (!m) return;
+  invitedCode = qsNormalizeCode(m[1]);
+  $("invited").hidden = false;
+  $("invited-code").textContent = invitedCode;
+  chrome.storage.local.get({ room: "" }).then(({ room }) => {
+    if (room === invitedCode) {
+      $("invited").hidden = true;
+    } else if (room) {
+      $("invited-hint").textContent = "You're in another room now. Joining this one leaves it.";
+    }
+  });
+}
+$("accept").addEventListener("click", async () => {
+  $("invited").hidden = true;
+  // An invite always means QuietSync's built-in relay.
+  $("relay").value = "";
+  await enter(invitedCode);
 });
+$("decline").addEventListener("click", () => ($("invited").hidden = true));
+showInvite();
 $("leave").addEventListener("click", () => chrome.storage.local.set({ room: "" }));
 chrome.storage.onChanged.addListener(render);
 render();

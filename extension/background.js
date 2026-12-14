@@ -7,12 +7,15 @@
 // - The content script reports its state for each tab; this sets the toolbar
 //   badge from it: red "AD" during an ad (visible in fullscreen, unlike the
 //   in-page pill), grey "OFF" when turned off, nothing otherwise.
+// - Right-click menu: "Your ad-free stats…" opens stats.html. The counts come
+//   from the content script's ad-break reports and stay in chrome.storage.local.
 
 const DEFAULTS = { enabled: true, debug: false, autoPip: true };
 const DEBUG_MENU_ID = "debug-logging";
 const PIP_MENU_ID = "pip";
 const AUTO_PIP_MENU_ID = "auto-pip";
 const WATCH_MENU_ID = "watch-together";
+const STATS_MENU_ID = "stats";
 
 async function getSettings() {
   return chrome.storage.local.get(DEFAULTS);
@@ -86,6 +89,7 @@ chrome.runtime.onInstalled.addListener(async () => {
       contexts: ["action"],
     });
     chrome.contextMenus.create({ id: WATCH_MENU_ID, title: "Watch together…", contexts: ["action"] });
+    chrome.contextMenus.create({ id: STATS_MENU_ID, title: "Your ad-free stats…", contexts: ["action"] });
   });
   await applyGlobalBadge(enabled);
 });
@@ -99,6 +103,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === DEBUG_MENU_ID) chrome.storage.local.set({ debug: info.checked });
   if (info.menuItemId === AUTO_PIP_MENU_ID) chrome.storage.local.set({ autoPip: info.checked });
   if (info.menuItemId === PIP_MENU_ID && tab) togglePip(tab.id);
+  if (info.menuItemId === STATS_MENU_ID) chrome.tabs.create({ url: chrome.runtime.getURL("stats.html") });
 });
 
 // Picture-in-picture from the keyboard shortcut or the menu. Opening it needs a
@@ -119,18 +124,59 @@ chrome.commands.onCommand.addListener((command, tab) => {
   if (command === "toggle-pip") togglePip(tab && tab.id);
 });
 
+// ---------------------------------------------------------------------------
+// Ad-free stats, kept only on this computer (chrome.storage.local "stats"):
+//   { since: "YYYY-MM-DD", months: { "YYYY-MM": { breaks, seconds, services: { Netflix: breaks } } } }
+const MAX_BREAK_SECONDS = 15 * 60; // anything longer is a stuck marker, not an ad break
+let statsChain = Promise.resolve();
+
+function monthKey(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function recordAdBreak(serviceName, seconds) {
+  if (typeof serviceName !== "string" || !/^[A-Za-z0-9 ]{1,32}$/.test(serviceName)) return statsChain;
+  if (!Number.isFinite(seconds) || seconds < 1) return statsChain;
+  seconds = Math.min(Math.round(seconds), MAX_BREAK_SECONDS);
+  statsChain = statsChain
+    .then(async () => {
+      const { stats } = await chrome.storage.local.get({ stats: null });
+      const s = stats && stats.months ? stats : { since: new Date().toISOString().slice(0, 10), months: {} };
+      const m = (s.months[monthKey()] ||= { breaks: 0, seconds: 0, services: {} });
+      m.breaks += 1;
+      m.seconds += seconds;
+      m.services[serviceName] = (m.services[serviceName] || 0) + 1;
+      await chrome.storage.local.set({ stats: s });
+    })
+    .catch(() => {});
+  return statsChain;
+}
+
+// ---------------------------------------------------------------------------
+// Invite links (see share.js): the invite page's content script (invite.js)
+// hands over the code, and the Watch together page asks before joining.
+function openInvite(code) {
+  code = qsNormalizeCode(code);
+  if (!qsValidCode(code)) return;
+  chrome.tabs.create({ url: chrome.runtime.getURL(`watch.html#join=${code}`) });
+}
+
 chrome.runtime.onMessage.addListener((msg, sender) => {
-  if (sender.id !== chrome.runtime.id) return;
-  if (msg && msg.type === "state" && sender.tab && sender.tab.id != null) {
+  if (sender.id !== chrome.runtime.id || !msg) return;
+  if (msg.type === "state" && sender.tab && sender.tab.id != null) {
     const players = Number.isInteger(msg.players) && msg.players >= 0 ? Math.min(msg.players, 99) : 0;
     applyTabBadge(sender.tab.id, msg.state, players);
+  } else if (msg.type === "ad-break" && sender.tab) {
+    recordAdBreak(msg.service, msg.seconds);
+  } else if (msg.type === "invite" && sender.tab && qsIsInvitePage(sender.url)) {
+    openInvite(msg.code);
   }
 });
 
-importScripts("protocol.js"); // qsDeriveRoom, qsSeal, qsOpen, qsCleanMessage…
+importScripts("protocol.js", "share.js"); // qsDeriveRoom, qsSeal…; qsIsInvitePage…
 
 // Exposed for the automated tests, which cannot click the toolbar.
-self.quietSync = { toggleEnabled, setEnabled, getSettings, togglePip };
+self.quietSync = { toggleEnabled, setEnabled, getSettings, togglePip, recordAdBreak };
 
 // ---------------------------------------------------------------------------
 // Watch together: one WebSocket to the relay (relay/worker.js) while a room is

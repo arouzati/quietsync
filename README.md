@@ -30,6 +30,7 @@ Each service draws something on screen during an ad break: a badge, a countdown 
 - **Status pill.** A small pill in the top-left corner of the player page shows the same state outside fullscreen. Click it to hide it until the next page load.
 - **Debug logging.** Right-click the toolbar icon and tick "Debug logging". The streaming tab's console (View > Developer > JavaScript Console) then logs each state change and warns when a short video plays with no ad detected, listing nearby text that looks like an ad marker. That is what it looks like when a service changes its player, and the logged text shows what that service's file in `extension/services/` needs to match.
 
+- **Ad-free stats.** Right-click the toolbar icon and choose "Your ad-free stats…" to see how many ad breaks QuietSync muted and how much quiet that was, this month, last month or all time. **Copy image** or **Save image** gives you a card to share; **Copy text** gives a one-liner. The counts never leave your computer unless you share them.
 - **Watch together.** Right-click the toolbar icon and choose "Watch together…". See the next section.
 - **Picture-in-picture.** Keeps the show playing in a small floating window over other apps and desktops, so you can text or browse while you watch. Three ways in:
   - Switch to another tab while the show is playing: Chrome (134 or later) opens it by itself and closes it when you come back. The first time, Chrome asks whether the site may do this; choose "Allow on every visit". Turn it off by unticking "Picture-in-picture when I switch tabs" in the toolbar icon's right-click menu.
@@ -53,7 +54,7 @@ Two people on different computers, each signed in to their own account on the sa
 To set it up:
 
 1. Both of you load QuietSync (see Install below) and open "Watch together…" from the toolbar icon's right-click menu.
-2. One of you clicks **Start a room** and sends the code that appears (the **Copy code** button helps). The other types it into "Join with a code" and clicks **Join**. The page says "Your partner is here" once you're linked.
+2. One of you clicks **Start a room**, then **Copy invite link**, and sends the link (iMessage is fine). The other opens it: with QuietSync installed, their Watch together page opens with the room and a **Join this room** button; without it, the link explains how to get QuietSync. Sending just the code also works: the other types it into "Join with a code" and clicks **Join**. The page says "Your partner is here" once you're linked.
 3. Open the same episode on both computers.
 
 QuietSync comes with a relay already set up (`wss://quietsync-relay.qs-watch.workers.dev`), so there's no address to enter. The relay is a small Cloudflare Worker in `relay/` that passes messages between your two browsers. It stores nothing and never sees your accounts. What your two browsers send each other (play, pause, ad on/off, show position and which title page you're on) is end-to-end encrypted with a key made from the room code, so the relay only passes on scrambled messages it can't read. The room code itself never leaves your browser. See [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md). If you'd rather run your own, `relay/README.md` has the steps; then both of you enter its address under **Advanced** on the Watch together page.
@@ -104,9 +105,14 @@ The tests check the extension's own logic. They cannot tell you whether a servic
 - `extension/services/`: one small file per service saying how to spot its ads. `netflix-page.js` lets "Jump to partner" use Netflix's own player, since Netflix errors out if an extension moves its video directly.
 - `relay/`: the relay server for watch together, a Cloudflare Worker. Adding a service means a new file here, a `content_scripts` entry in the manifest, and its marker in `test/fixture.html`.
 - `extension/background.js`: toolbar click, right-click menu and badge.
+- `extension/stats.html`, `extension/stats-page.js`: the ad-free stats page and its shareable card.
+- `extension/share.js`: invite links, the install link and the wording for sharing.
+- `extension/invite.js`: runs on the invite page and hands the room code to the extension.
 - `extension/protocol.js`: the watch-together wire protocol: room codes, end-to-end encryption, and the whitelist every partner message must pass.
 - `extension/icons/`: toolbar and extension icons.
 - `test/`: the automated tests and the fake player page.
+
+Upgrading to 0.8: invite links add the invite page's address to the sites QuietSync runs on, so Chrome may turn the extension off until you accept on its card in `chrome://extensions`. Invite links also need the relay redeployed (`npx wrangler deploy` in `relay/`) so it serves the invite page.
 
 Upgrading to 0.6: watch together now encrypts everything and uses longer room codes, so both of you need 0.6 or later, and you'll need to start a new room. Rooms from 0.5 won't connect.
 
