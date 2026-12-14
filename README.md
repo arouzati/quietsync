@@ -11,7 +11,7 @@ It does not block, skip or hide ads. It only turns the sound off for their durat
 | Netflix | www.netflix.com | the "Ad 1 of 5" or "Ad 30" countdown badge text, or the ad info block (`data-uia="ads-info-container"`); ads shown while paused are ignored | yes (Dec 2026, version 0.2) |
 | YouTube | www.youtube.com | the `ad-showing` class YouTube puts on its player | not yet |
 | Hulu | www.hulu.com | the ad countdown bar (`AdUnitView__adBar`) | not yet |
-| HBO Max | play.hbomax.com, play.max.com | the ad timer (`data-testid="player-ux-ad-timer"`) | not yet |
+| HBO Max | www.hbomax.com (also the older play.hbomax.com, play.max.com) | the ad timer (`data-testid="player-ux-ad-timer"`) | not yet |
 | Prime Video | www.primevideo.com, www.amazon.com/gp/video | the ad timer (`atvwebplayersdk-ad-timer`) | not yet |
 
 "Not yet" means the marker comes from how other open-source tools describe each player, and the automated tests pass against a copy of it, but nobody has watched QuietSync mute a real ad break there. If one of these stays loud during an ad, turn on debug logging (below) and the console shows what to fix.
@@ -31,6 +31,12 @@ Each service draws something on screen during an ad break: a badge, a countdown 
 - **Debug logging.** Right-click the toolbar icon and tick "Debug logging". The streaming tab's console (View > Developer > JavaScript Console) then logs each state change and warns when a short video plays with no ad detected, listing nearby text that looks like an ad marker. That is what it looks like when a service changes its player, and the logged text shows what that service's file in `extension/services/` needs to match.
 
 - **Watch together.** Right-click the toolbar icon and choose "Watch together…". See the next section.
+- **Picture-in-picture.** Keeps the show playing in a small floating window over other apps and desktops, so you can text or browse while you watch. Three ways in:
+  - Switch to another tab while the show is playing: Chrome (134 or later) opens it by itself and closes it when you come back. The first time, Chrome asks whether the site may do this; choose "Allow on every visit". Turn it off by unticking "Picture-in-picture when I switch tabs" in the toolbar icon's right-click menu.
+  - Click **PiP** beside the status pill.
+  - Press Option+P on a Mac (Alt+P elsewhere), or choose "Picture-in-picture" from the toolbar icon's right-click menu. Change the shortcut at chrome://extensions/shortcuts.
+
+  Ad muting and watch together keep working in the floating window. Switching to another app or desktop doesn't open it automatically (Chrome only does that on a tab switch), so press Option+P first.
 
 Tip: pin the extension (puzzle-piece icon in the toolbar > pin) so the badge is always visible.
 
@@ -90,8 +96,9 @@ The tests check the extension's own logic. They cannot tell you whether a servic
 
 ## Files
 
-- `extension/manifest.json`: extension manifest (Manifest V3). Permissions: `storage` for the on/off and debug settings, `contextMenus` for the right-click menu. It runs only on the sites in the table above and collects nothing. Watch together talks only to the built-in relay, or to the relay address you enter under Advanced.
+- `extension/manifest.json`: extension manifest (Manifest V3). Permissions: `storage` for the on/off and debug settings, `contextMenus` for the right-click menu, `scripting` and `activeTab` so the picture-in-picture shortcut and menu item can reach the tab you're on (only when you use them). It runs only on the sites in the table above and collects nothing. Watch together talks only to the built-in relay, or to the relay address you enter under Advanced.
 - `extension/core.js`: muting, the pill and state reports, the same for every service.
+- `extension/pip.js`: picture-in-picture (the PiP button, the shortcut, and Chrome's automatic picture-in-picture on tab switch).
 - `extension/together.js`: watch together in the player tab (linked play and pause, waiting out ads, the drift notice).
 - `extension/watch.html`, `extension/watch-page.js`: the Watch together page, where you start or join a room (and, under Advanced, can set your own relay).
 - `extension/services/`: one small file per service saying how to spot its ads. `netflix-page.js` lets "Jump to partner" use Netflix's own player, since Netflix errors out if an extension moves its video directly.
@@ -112,6 +119,7 @@ Upgrading to 0.6: watch together now encrypts everything and uses longer room co
 - **English only on Netflix.** Its badge is matched as English text, so other display languages need a different pattern. The other services' markers do not depend on language.
 - **Watch together is new and untested on the real sites.** The tests run two browsers through a local relay against fake players. Jump on Netflix depends on an internal Netflix player interface that Netflix could change.
 - **Watch together positions are approximate on Hulu, HBO Max and Prime Video.** Those services put ads inside the show's own video, so QuietSync subtracts the ad time it saw in your tab. If you skip past an ad break by seeking, the drift notice can be off by that ad's length.
+- **Picture-in-picture is untested on the real sites.** Netflix marks its player as not allowing picture-in-picture; QuietSync clears that flag, which other extensions do too. If a service ever shows a black window, that's its copy protection, and there is no way around it. When the next episode starts, the floating window closes, because the service swaps in a new player.
 - **Browser playback only.** It does nothing for the apps on a TV, phone or streaming stick.
 
 ## Related

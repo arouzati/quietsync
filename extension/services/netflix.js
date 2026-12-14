@@ -67,8 +67,10 @@ globalThis.QuietSyncService = {
   // The <video> clock includes ad time on plans with ads, so use the player's
   // own show position (fresh within 2 s; it is posted every 0.5 s), moved on
   // by the time since it was read if the show is playing.
+  // While paused the position doesn't move, so an older reading still holds
+  // (timers run slowly in a background tab, such as during picture-in-picture).
   contentTime(video) {
-    if (netflixTime.seconds === null || Date.now() - netflixTime.at > 2000) return NaN;
+    if (netflixTime.seconds === null || (!video.paused && Date.now() - netflixTime.at > 2000)) return NaN;
     return netflixTime.seconds + (video.paused ? 0 : (Date.now() - netflixTime.at) / 1000);
   },
   seekTo(video, seconds) {

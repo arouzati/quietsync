@@ -1,9 +1,15 @@
 {
   "manifest_version": 3,
   "name": "QuietSync",
-  "version": "0.6.0",
+  "version": "0.7.1",
   "description": "Mutes Netflix, YouTube, Hulu, HBO Max and Prime Video in the browser while an ad is playing, and unmutes when the show returns. Optional watch together keeps two people in step. Not affiliated with any of them.",
-  "permissions": ["storage", "contextMenus"],
+  "permissions": ["storage", "contextMenus", "scripting", "activeTab"],
+  "commands": {
+    "toggle-pip": {
+      "suggested_key": { "default": "Alt+P", "mac": "Alt+P" },
+      "description": "Picture-in-picture on or off"
+    }
+  },
   "options_page": "watch.html",
   "minimum_chrome_version": "116",
   "content_security_policy": {
@@ -30,7 +36,7 @@
   "content_scripts": [
     {
       "matches": ["https://www.netflix.com/*"],
-      "js": ["services/netflix.js", "core.js", "together.js"],
+      "js": ["services/netflix.js", "core.js", "together.js", "pip.js"],
       "run_at": "document_idle"
     },
     {
@@ -41,22 +47,22 @@
     },
     {
       "matches": ["https://www.youtube.com/*"],
-      "js": ["services/youtube.js", "core.js", "together.js"],
+      "js": ["services/youtube.js", "core.js", "together.js", "pip.js"],
       "run_at": "document_idle"
     },
     {
       "matches": ["https://www.hulu.com/*"],
-      "js": ["services/hulu.js", "core.js", "together.js"],
+      "js": ["services/hulu.js", "core.js", "together.js", "pip.js"],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://play.hbomax.com/*", "https://play.max.com/*"],
-      "js": ["services/max.js", "core.js", "together.js"],
+      "matches": ["https://www.hbomax.com/*", "https://play.hbomax.com/*", "https://play.max.com/*"],
+      "js": ["services/max.js", "core.js", "together.js", "pip.js"],
       "run_at": "document_idle"
     },
     {
       "matches": ["https://www.primevideo.com/*", "https://www.amazon.com/gp/video/*"],
-      "js": ["services/primevideo.js", "core.js", "together.js"],
+      "js": ["services/primevideo.js", "core.js", "together.js", "pip.js"],
       "run_at": "document_idle"
     }
   ]

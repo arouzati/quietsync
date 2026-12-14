@@ -8,8 +8,10 @@
 //   badge from it: red "AD" during an ad (visible in fullscreen, unlike the
 //   in-page pill), grey "OFF" when turned off, nothing otherwise.
 
-const DEFAULTS = { enabled: true, debug: false };
+const DEFAULTS = { enabled: true, debug: false, autoPip: true };
 const DEBUG_MENU_ID = "debug-logging";
+const PIP_MENU_ID = "pip";
+const AUTO_PIP_MENU_ID = "auto-pip";
 const WATCH_MENU_ID = "watch-together";
 
 async function getSettings() {
@@ -66,8 +68,16 @@ chrome.action.onClicked.addListener(() => {
 });
 
 chrome.runtime.onInstalled.addListener(async () => {
-  const { enabled, debug } = await getSettings();
+  const { enabled, debug, autoPip } = await getSettings();
   chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: PIP_MENU_ID, title: "Picture-in-picture (Option+P)", contexts: ["action"] });
+    chrome.contextMenus.create({
+      id: AUTO_PIP_MENU_ID,
+      title: "Picture-in-picture when I switch tabs",
+      type: "checkbox",
+      checked: autoPip,
+      contexts: ["action"],
+    });
     chrome.contextMenus.create({
       id: DEBUG_MENU_ID,
       title: "Debug logging (streaming tab console)",
@@ -85,8 +95,28 @@ chrome.runtime.onStartup.addListener(async () => {
   await applyGlobalBadge(enabled);
 });
 
-chrome.contextMenus.onClicked.addListener((info) => {
+chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === DEBUG_MENU_ID) chrome.storage.local.set({ debug: info.checked });
+  if (info.menuItemId === AUTO_PIP_MENU_ID) chrome.storage.local.set({ autoPip: info.checked });
+  if (info.menuItemId === PIP_MENU_ID && tab) togglePip(tab.id);
+});
+
+// Picture-in-picture from the keyboard shortcut or the menu. Opening it needs a
+// user action in the page; Chrome passes the shortcut or menu click on to a
+// script run this way. The script runs beside the content scripts, so it
+// reaches pip.js (QuietSyncPip). On a page without QuietSync it does nothing.
+function togglePip(tabId) {
+  if (tabId == null) return;
+  chrome.scripting
+    .executeScript({
+      target: { tabId },
+      func: () => globalThis.QuietSyncPip && globalThis.QuietSyncPip.toggle(),
+    })
+    .catch(() => {}); // not a page QuietSync runs on
+}
+
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === "toggle-pip") togglePip(tab && tab.id);
 });
 
 chrome.runtime.onMessage.addListener((msg, sender) => {
@@ -100,7 +130,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 importScripts("protocol.js"); // qsDeriveRoom, qsSeal, qsOpen, qsCleanMessage…
 
 // Exposed for the automated tests, which cannot click the toolbar.
-self.quietSync = { toggleEnabled, setEnabled, getSettings };
+self.quietSync = { toggleEnabled, setEnabled, getSettings, togglePip };
 
 // ---------------------------------------------------------------------------
 // Watch together: one WebSocket to the relay (relay/worker.js) while a room is

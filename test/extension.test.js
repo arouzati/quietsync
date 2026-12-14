@@ -21,11 +21,12 @@ const URL = "https://www.netflix.com/watch/12345";
 const SERVICE_URLS = {
   youtube: "https://www.youtube.com/watch?v=abc123",
   hulu: "https://www.hulu.com/watch/12345",
-  max: "https://play.hbomax.com/video/watch/12345",
+  max: "https://www.hbomax.com/video/watch/12345",
+  "max on play.hbomax.com": "https://play.hbomax.com/video/watch/12345",
   primevideo: "https://www.primevideo.com/detail/12345",
   "primevideo on amazon.com": "https://www.amazon.com/gp/video/detail/12345",
 };
-const FAKE_HOSTS = ["www.netflix.com", "www.youtube.com", "www.hulu.com", "play.hbomax.com", "www.primevideo.com", "www.amazon.com"];
+const FAKE_HOSTS = ["www.netflix.com", "www.youtube.com", "www.hulu.com", "play.hbomax.com", "www.hbomax.com", "www.primevideo.com", "www.amazon.com"];
 
 let context, worker, userDataDir;
 
@@ -238,6 +239,14 @@ for (const [service, url] of Object.entries(SERVICE_URLS)) {
   });
 }
 
+test("max: a filled ad overlay counts as an ad", async () => {
+  const page = await openPlayer(SERVICE_URLS.max);
+  await page.evaluate(() => fake.setHTML('<div data-testid="ad" style="width:200px;height:50px">Ad 1 of 2 · 0:30</div>'));
+  await eventually(muted(page), [true, true]);
+  await page.evaluate(() => fake.setHTML('<div data-testid="ad"></div>'));
+  await eventually(muted(page), [false, false]);
+});
+
 test("adapters ignore the Netflix badge text on other services", async () => {
   // Only Netflix's adapter reads page text, so "Ad 1 of 3" elsewhere is not an ad.
   const page = await openPlayer(SERVICE_URLS.youtube);
@@ -251,6 +260,9 @@ test("markers that must not count as an ad", async () => {
     // An empty or hidden ad timer left in the page between breaks.
     [SERVICE_URLS.max, '<div data-testid="player-ux-ad-timer"></div>'],
     [SERVICE_URLS.max, '<div data-testid="player-ux-ad-timer" style="display:none">1 of 3</div>'],
+    // HBO Max keeps an empty, zero-size ad overlay in the page; pause ads aren't breaks.
+    [SERVICE_URLS.max, '<div data-testid="ad"></div>'],
+    [SERVICE_URLS.max, '<div data-testid="pause_ad"><div data-testid="ad" style="width:200px;height:50px">Sponsored</div></div>'],
     [SERVICE_URLS.primevideo, '<div class="atvwebplayersdk-ad-timer" style="display:none">Ad 0:20</div>'],
     // Prime's "Go ad free" upsell is not an ad break.
     [SERVICE_URLS.primevideo, '<button class="atvwebplayersdk-go-ad-free-button">Go ad free</button>'],
@@ -262,4 +274,41 @@ test("markers that must not count as an ad", async () => {
     assert.deepEqual(await muted(page)(), [false, false], `false positive on ${url}: ${html}`);
     await page.close();
   }
+});
+
+// Picture-in-picture (pip.js). The button beside the pill opens it; Netflix's
+// disablePictureInPicture flag must not stop it; ad muting keeps working in it.
+test("PiP button opens picture-in-picture on the show, even when the page disabled it", async () => {
+  const page = await openPlayer();
+  await page.evaluate(async () => {
+    // Picture-in-picture needs a video track, so play a canvas stream.
+    const show = document.getElementById("show");
+    show.setAttribute("disablepictureinpicture", "");
+    const canvas = Object.assign(document.createElement("canvas"), { width: 64, height: 36 });
+    canvas.getContext("2d").fillRect(0, 0, 64, 36);
+    show.srcObject = canvas.captureStream(5);
+    await show.play();
+  });
+  await page.waitForFunction(() => document.querySelector("[data-quietsync-pip]"));
+  assert.equal(await page.evaluate(() => document.querySelector("[data-quietsync-pip]").textContent), "PiP");
+
+  await page.click("[data-quietsync-pip]");
+  await eventually(() => page.evaluate(() => document.pictureInPictureElement?.id ?? null), "show");
+  await eventually(() => page.evaluate(() => document.querySelector("[data-quietsync-pip]").textContent), "Exit PiP");
+
+  // Ads are still muted while the show is in picture-in-picture.
+  await page.evaluate(() => fake.showAd());
+  await eventually(muted(page), [true, true]);
+  await page.evaluate(() => fake.endAd());
+  await eventually(muted(page), [false, false]);
+
+  await page.click("[data-quietsync-pip]");
+  await eventually(() => page.evaluate(() => document.pictureInPictureElement?.id ?? null), null);
+});
+
+test("the PiP button hides with the pill", async () => {
+  const page = await openPlayer();
+  await page.waitForFunction(() => document.querySelector("[data-quietsync-pip]"));
+  await page.click("[data-quietsync-pill]");
+  await eventually(() => page.evaluate(() => !!document.querySelector("[data-quietsync-pip], [data-quietsync-pill]")), false);
 });

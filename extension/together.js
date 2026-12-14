@@ -350,6 +350,7 @@ function connectTogether() {
       if (m.partners === 0) together.partner = null;
     } else if (m.type === "partner") {
       onPartnerMessage(m.msg);
+      if (m.msg && m.msg.type === "state") tickOnEvent();
     }
   });
   // The service worker can restart; reconnect so the tab stays in the room.
@@ -365,3 +366,15 @@ document.addEventListener("pause", onUserPlayPause, true);
 document.addEventListener("seeked", (e) => e.target === mainVideo() && sendState(true), true);
 connectTogether();
 const togetherTimer = setInterval(togetherTick, TOGETHER_TICK_MS);
+// In a background tab (picture-in-picture, another app or desktop) Chrome can
+// slow timers to once a minute while the page is silent: during a muted ad, or
+// while paused waiting for the partner. Video events and the partner's
+// messages aren't slowed, so tick on those as well.
+let lastEventTick = 0;
+function tickOnEvent() {
+  const now = Date.now();
+  if (now - lastEventTick < 250) return;
+  lastEventTick = now;
+  togetherTick();
+}
+document.addEventListener("timeupdate", tickOnEvent, true);
