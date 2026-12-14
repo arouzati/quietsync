@@ -27,11 +27,23 @@ window.addEventListener("message", (event) => {
   }
 });
 
-setInterval(() => {
+function postTime() {
   let seconds = null;
   try {
     const ms = netflixPlayer().getCurrentTime();
     if (Number.isFinite(ms)) seconds = ms / 1000;
   } catch {}
   window.postMessage({ quietsync: "time", seconds }, location.origin);
-}, 500);
+}
+setInterval(postTime, 500);
+// Timers slow down in a background tab (picture-in-picture); video events don't.
+let lastPosted = 0;
+document.addEventListener(
+  "timeupdate",
+  () => {
+    if (Date.now() - lastPosted < 250) return;
+    lastPosted = Date.now();
+    postTime();
+  },
+  true
+);

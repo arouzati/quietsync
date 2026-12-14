@@ -263,3 +263,40 @@ test("markers that must not count as an ad", async () => {
     await page.close();
   }
 });
+
+// Picture-in-picture (pip.js). The button beside the pill opens it; Netflix's
+// disablePictureInPicture flag must not stop it; ad muting keeps working in it.
+test("PiP button opens picture-in-picture on the show, even when the page disabled it", async () => {
+  const page = await openPlayer();
+  await page.evaluate(async () => {
+    // Picture-in-picture needs a video track, so play a canvas stream.
+    const show = document.getElementById("show");
+    show.setAttribute("disablepictureinpicture", "");
+    const canvas = Object.assign(document.createElement("canvas"), { width: 64, height: 36 });
+    canvas.getContext("2d").fillRect(0, 0, 64, 36);
+    show.srcObject = canvas.captureStream(5);
+    await show.play();
+  });
+  await page.waitForFunction(() => document.querySelector("[data-quietsync-pip]"));
+  assert.equal(await page.evaluate(() => document.querySelector("[data-quietsync-pip]").textContent), "PiP");
+
+  await page.click("[data-quietsync-pip]");
+  await eventually(() => page.evaluate(() => document.pictureInPictureElement?.id ?? null), "show");
+  await eventually(() => page.evaluate(() => document.querySelector("[data-quietsync-pip]").textContent), "Exit PiP");
+
+  // Ads are still muted while the show is in picture-in-picture.
+  await page.evaluate(() => fake.showAd());
+  await eventually(muted(page), [true, true]);
+  await page.evaluate(() => fake.endAd());
+  await eventually(muted(page), [false, false]);
+
+  await page.click("[data-quietsync-pip]");
+  await eventually(() => page.evaluate(() => document.pictureInPictureElement?.id ?? null), null);
+});
+
+test("the PiP button hides with the pill", async () => {
+  const page = await openPlayer();
+  await page.waitForFunction(() => document.querySelector("[data-quietsync-pip]"));
+  await page.click("[data-quietsync-pill]");
+  await eventually(() => page.evaluate(() => !!document.querySelector("[data-quietsync-pip], [data-quietsync-pill]")), false);
+});

@@ -25,6 +25,7 @@ const SUSPECT_AD_MAX_SECONDS = 120;
 const mutedByUs = new Set(); // video elements WE muted (never ones you muted yourself)
 const flaggedVideos = new WeakSet(); // debug: videos already reported as suspect
 let pill = null;
+let pipButton = null; // "PiP" button beside the pill (pip.js)
 let pillHidden = false;
 let enabled = true;
 let debug = false;
@@ -55,17 +56,45 @@ function showStatus(text, isAd) {
     pill.dataset.quietsyncPill = "";
     pill.addEventListener("click", () => {
       pillHidden = true;
-      pill.remove();
+      hideStatus();
     });
     // Attach to <html>, not <body>, so the pill's own text never feeds isAdPlaying().
     document.documentElement.appendChild(pill);
   }
   pill.textContent = text;
   pill.style.background = isAd ? "#b3261e" : "#333";
+  showPipButton();
+}
+
+// Opens or closes picture-in-picture (pip.js). A click on the page is what
+// lets the page open picture-in-picture, so this button sits on the page.
+function showPipButton() {
+  const pip = globalThis.QuietSyncPip;
+  if (!pip || !pip.supported()) return;
+  if (!pipButton || !pipButton.isConnected) {
+    pipButton = document.createElement("button");
+    pipButton.type = "button";
+    pipButton.dataset.quietsyncPip = "";
+    pipButton.style.cssText =
+      "position:fixed;top:8px;z-index:2147483647;padding:4px 8px;border-radius:6px;border:0;" +
+      "font:12px/1.3 -apple-system,system-ui,sans-serif;color:#fff;background:#333;cursor:pointer;opacity:.85";
+    pipButton.addEventListener("click", (e) => {
+      e.stopPropagation();
+      pip.toggle();
+    });
+    document.documentElement.appendChild(pipButton);
+  }
+  const on = pip.isOn();
+  pipButton.textContent = on ? "Exit PiP" : "PiP";
+  pipButton.title = on
+    ? "Close picture-in-picture"
+    : "Play in a floating window (picture-in-picture). Shortcut: Option+P / Alt+P";
+  pipButton.style.left = `${pill.offsetLeft + pill.offsetWidth + 6}px`;
 }
 
 function hideStatus() {
   if (pill) pill.remove();
+  if (pipButton) pipButton.remove();
 }
 
 // Tell background.js our state so it can set the toolbar badge. Sent only on change.
@@ -150,6 +179,21 @@ function check() {
 function stop() {
   if (timer) clearInterval(timer);
   timer = null;
+}
+
+// In a background tab (picture-in-picture, another app or desktop) Chrome can
+// slow timers down to once a minute while the page is silent, which it is
+// while we mute an ad. Video events aren't slowed, so check on those too, or an
+// ad could stay muted up to a minute after it ends.
+let lastEventCheck = 0;
+function checkOnVideoEvent() {
+  const now = Date.now();
+  if (!timer || now - lastEventCheck < 250) return;
+  lastEventCheck = now;
+  check();
+}
+for (const type of ["timeupdate", "play", "pause", "enterpictureinpicture", "leavepictureinpicture"]) {
+  document.addEventListener(type, checkOnVideoEvent, true);
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
