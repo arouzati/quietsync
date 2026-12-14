@@ -27,6 +27,29 @@ const NETFLIX_AD_PATTERN = /(?:^|[^a-z])Ads?\s*[·:|\-]?\s*\d+\s*(?:of|\/)\s*\d+
 // own. Requiring the whole line keeps text like "Ad 30 days free" out.
 const NETFLIX_AD_COUNTDOWN = /(?:^|\n)[ \t]*Ads?[ \t]*[·:|\-]?\s*(?:\d{1,2}:)?\d{1,3}[ \t]*(?:\n|$)/i;
 
+// Second signal, independent of the badge's wording: the ad info block that
+// Netflix's player draws during a break. Ads shown while you're paused
+// ("pause ads", data-uia containing "pause-ad") are never an ad break.
+const NETFLIX_AD_INFO = '[data-uia="ads-info-container"], [data-uia="ads-info-time"]';
+const NETFLIX_PAUSE_AD = '[data-uia*="pause-ad"]';
+
+function netflixAdInfoShown() {
+  for (const el of document.querySelectorAll(NETFLIX_AD_INFO)) {
+    if (!el.closest(NETFLIX_PAUSE_AD) && el.getClientRects().length > 0) return true;
+  }
+  return false;
+}
+
+// Page text without any pause ad's text.
+function netflixPageText() {
+  let text = document.body.innerText;
+  for (const el of document.querySelectorAll(NETFLIX_PAUSE_AD)) {
+    const t = el.innerText;
+    if (t) text = text.split(t).join("\n");
+  }
+  return text;
+}
+
 globalThis.QuietSyncService = {
   id: "netflix",
   name: "Netflix",
@@ -35,7 +58,8 @@ globalThis.QuietSyncService = {
   stitchedAds: true,
   badgeHint: 'the "Ad 1 of 5" or "Ad 30" badge',
   isAdPlaying() {
-    const text = document.body.innerText;
+    if (netflixAdInfoShown()) return true;
+    const text = netflixPageText();
     return NETFLIX_AD_PATTERN.test(text) || NETFLIX_AD_COUNTDOWN.test(text);
   },
   // Watch together: Netflix breaks if currentTime is set directly, so seeking
