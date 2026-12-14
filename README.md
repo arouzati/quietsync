@@ -109,7 +109,7 @@ The tests check the extension's own logic. They cannot tell you whether a servic
 - `extension/share.js`: invite links, the install link and the wording for sharing.
 - `extension/invite.js`: runs on the invite page and hands the room code to the extension.
 - `extension/protocol.js`: the watch-together wire protocol: room codes, end-to-end encryption, and the whitelist every partner message must pass.
-- `extension/icons/`: toolbar and extension icons.
+- `extension/icons/`: toolbar and extension icons. `icon.svg` is the source; the PNGs are rendered from it.
 - `test/`: the automated tests and the fake player page.
 
 Upgrading to 0.8: invite links add the invite page's address to the sites QuietSync runs on, so Chrome may turn the extension off until you accept on its card in `chrome://extensions`. Invite links also need the relay redeployed (`npx wrangler deploy` in `relay/`) so it serves the invite page.
