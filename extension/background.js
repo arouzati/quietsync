@@ -363,12 +363,34 @@ self.addEventListener("offline", () => {
   if (socket) scheduleRetry(OFFLINE_TEXT);
 });
 
+// Pilot log (watch together, debug logging only): the player tabs' entries for
+// this browser session, kept in chrome.storage.session (memory only, cleared
+// when the browser closes, never sent anywhere). The Watch together page's
+// "Copy session log" button reads it.
+const PILOT_LOG_MAX = 500;
+let pilotChain = Promise.resolve();
+function addPilotLog(entry) {
+  if (!entry || typeof entry !== "object" || typeof entry.event !== "string") return;
+  let text;
+  try {
+    text = JSON.stringify(entry);
+  } catch {
+    return;
+  }
+  if (text.length > 2000) return;
+  pilotChain = pilotChain
+    .then(() => chrome.storage.session.get({ pilotLog: [] }))
+    .then(({ pilotLog }) => chrome.storage.session.set({ pilotLog: [...pilotLog, JSON.parse(text)].slice(-PILOT_LOG_MAX) }))
+    .catch(() => {});
+}
+
 chrome.runtime.onConnect.addListener((port) => {
   // Only this extension's own player tabs (content scripts) take part.
   if (port.name !== "watch" || !port.sender || port.sender.id !== chrome.runtime.id || !port.sender.tab) return;
   watchPorts.add(port);
   port.onDisconnect.addListener(() => watchPorts.delete(port));
   port.onMessage.addListener((msg) => {
+    if (msg && msg.type === "pilot-log") return addPilotLog(msg.entry);
     if (socket && socket.readyState === 1) sendToRelay(socket, msg);
   });
   chrome.storage.local.get({ watchStatus: { state: "off", partners: 0 } }).then(({ watchStatus }) =>

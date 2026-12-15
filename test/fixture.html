@@ -67,14 +67,50 @@
       // On plans with ads the <video> clock also counts ad time; netflixAdOffset
       // fakes that. Netflix's own clock (getCurrentTime, seek) is the show's.
       fake.netflixAdOffset = 0;
-      const player = {
-        seek(ms) { fake.seeks.push(ms); document.getElementById("show").currentTime = ms / 1000 + fake.netflixAdOffset; },
-        getCurrentTime() { return (document.getElementById("show").currentTime - fake.netflixAdOffset) * 1000; },
-      };
+      // Every call to Netflix's player, as "<session> <method>", and whether the
+      // show was playing at each seek.
+      fake.playerCalls = [];
+      fake.seeksWhilePlaying = 0;
+      // Netflix can hold several player sessions; the show's id starts "watch-".
+      fake.sessionIds = ["session1"];
+      fake.playerHasPlayPause = true;
+      const show = () => document.getElementById("show");
+      const playerFor = (id) => ({
+        seek(ms) {
+          fake.playerCalls.push(`${id} seek`);
+          if (!show().paused) fake.seeksWhilePlaying++;
+          fake.seeks.push(ms);
+          show().currentTime = ms / 1000 + fake.netflixAdOffset;
+        },
+        getCurrentTime() { return (show().currentTime - fake.netflixAdOffset) * 1000; },
+        get play() {
+          return fake.playerHasPlayPause ? () => { fake.playerCalls.push(`${id} play`); show().play(); } : undefined;
+        },
+        get pause() {
+          return fake.playerHasPlayPause ? () => { fake.playerCalls.push(`${id} pause`); show().pause(); } : undefined;
+        },
+      });
       window.netflix = { appContext: { state: { playerApp: { getAPI: () => ({ videoPlayer: {
-        getAllPlayerSessionIds: () => ["session1"],
-        getVideoPlayerBySessionId: () => player,
+        getAllPlayerSessionIds: () => fake.sessionIds,
+        getVideoPlayerBySessionId: (id) => playerFor(id),
       } }) } } } };
+      // Netflix's Skip intro / Skip recap button: moves its player to where the
+      // intro or recap ends. Its next-episode button: opens the next title in
+      // place, without reloading the page.
+      fake.addSkip = (kind, toSeconds) => {
+        const b = document.createElement("button");
+        b.dataset.uia = `player-skip-${kind}`;
+        b.innerHTML = `<span>Skip ${kind === "intro" ? "Intro" : "Recap"}</span>`;
+        b.addEventListener("click", () => { show().currentTime = toSeconds + fake.netflixAdOffset; b.remove(); });
+        document.getElementById("movie_player").appendChild(b);
+      };
+      fake.addNext = (titleId) => {
+        const b = document.createElement("button");
+        b.dataset.uia = "next-episode-seamless-button";
+        b.textContent = "Next Episode";
+        b.addEventListener("click", () => { history.pushState(null, "", `/watch/${titleId}`); b.remove(); });
+        document.getElementById("movie_player").appendChild(b);
+      };
     }
   </script>
 </body>

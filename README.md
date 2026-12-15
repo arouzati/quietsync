@@ -45,11 +45,15 @@ Tip: pin the extension (puzzle-piece icon in the toolbar > pin) so the badge is 
 
 Two people on different computers, each signed in to their own account on the same service, can link their players.
 
-- **Play and pause are linked.** When one of you pauses or plays, the other's player does too.
+- **Play and pause are linked.** When one of you pauses or plays, the other's player does too. On Netflix this goes through Netflix's own player when it allows it, and through the video otherwise.
+- **A pause stops you both at the same spot.** A pause reaches your partner about 1.5 seconds later (QuietSync first checks it isn't an ad starting), so their show runs on a little. Once both players are paused, whoever is ahead moves back to where the pause was pressed. This is the only time QuietSync moves a player by itself, and it never does it while a player is playing.
+- **Skip intro, Skip recap and next episode are shared (Netflix).** When one of you presses Skip intro or Skip recap, the other's player moves to the same spot in the show. When one of you presses the next-episode button, the other's tab opens the same next episode.
 - **Ads cost as little waiting as possible.** Your two accounts get different ads of different lengths, but ad breaks usually come at the same spots in a show. So nobody pauses for the other's ad: you keep watching and soon reach your own break. Whoever comes out of their break first pauses ("Waiting for your partner's ad to finish…", then "…to catch up…") until the other is through theirs and has reached the same spot, and then plays on automatically. If your accounts' breaks don't line up and you get a minute past where your partner's ad began without one of your own, you wait then too. If you press play while waiting, it lets you go on.
-- **Drift is flagged, never fixed behind your back.** If you end up more than 8 seconds apart, for example because one of you skipped ahead, you both see "You're 1 min ahead of your partner" with a **Jump to partner** button. Whoever clicks it moves their own player to the other's spot. The other player doesn't move. Click × to hide the notice until the gap changes.
+- **Other drift is flagged, not fixed behind your back.** If you end up more than 8 seconds apart, for example because one of you skipped ahead, you both see "You're 1 min ahead of your partner" with a **Jump to partner** button. Whoever clicks it moves their own player to the other's spot. The other player doesn't move. Click × to hide the notice until the gap changes.
 - **Connection drops heal themselves.** If either computer loses the internet or the relay, the Watch together page says "Reconnecting…" (or "No internet connection…") and QuietSync keeps trying, right away once the internet is back. You stay in the same room, nobody has to re-enter the code, and the two players catch up with each other once reconnected.
 - **Only the same show is linked.** If you're on different titles or services, nothing happens.
+
+- **Session log, for testing.** With "Debug logging" ticked, QuietSync notes each ad break (where it began in the show and how long it lasted), each pause and play with how long it took to reach your partner, and how far apart you are every 10 seconds. **Copy session log** on the Watch together page copies it. It stays in your browser, is cleared when you quit Chrome, and is never sent anywhere. The delays include any difference between your two computers' clocks.
 
 To set it up:
 
@@ -102,7 +106,7 @@ The tests check the extension's own logic. They cannot tell you whether a servic
 - `extension/pip.js`: picture-in-picture (the PiP button, the shortcut, and Chrome's automatic picture-in-picture on tab switch).
 - `extension/together.js`: watch together in the player tab (linked play and pause, waiting out ads, the drift notice).
 - `extension/watch.html`, `extension/watch-page.js`: the Watch together page, where you start or join a room (and, under Advanced, can set your own relay).
-- `extension/services/`: one small file per service saying how to spot its ads. `netflix-page.js` lets "Jump to partner" use Netflix's own player, since Netflix errors out if an extension moves its video directly.
+- `extension/services/`: one small file per service saying how to spot its ads. `netflix-page.js` runs seeking, play and pause through Netflix's own player, since Netflix errors out if an extension moves its video directly.
 - `relay/`: the relay server for watch together, a Cloudflare Worker. Adding a service means a new file here, a `content_scripts` entry in the manifest, and its marker in `test/fixture.html`.
 - `extension/background.js`: toolbar click, right-click menu and badge.
 - `extension/stats.html`, `extension/stats-page.js`: the ad-free stats page and its shareable card.
@@ -111,6 +115,8 @@ The tests check the extension's own logic. They cannot tell you whether a servic
 - `extension/protocol.js`: the watch-together wire protocol: room codes, end-to-end encryption, and the whitelist every partner message must pass.
 - `extension/icons/`: toolbar and extension icons. `icon.svg` is the source; the PNGs are rendered from it.
 - `test/`: the automated tests and the fake player page.
+
+Upgrading to 0.9: both of you need 0.9 for the pause alignment and the shared skip buttons. With one side on 0.8, play and pause still link, and the rest is ignored. See [docs/netflix-pilot-checklist.md](docs/netflix-pilot-checklist.md) for what to try on the real Netflix site.
 
 Upgrading to 0.8: invite links add the invite page's address to the sites QuietSync runs on, so Chrome may turn the extension off until you accept on its card in `chrome://extensions`. Invite links also need the relay redeployed (`npx wrangler deploy` in `relay/`) so it serves the invite page.
 
@@ -123,7 +129,8 @@ Upgrading to 0.6: watch together now encrypts everything and uses longer room co
 - **Hulu is moving into Disney+.** Disney is folding Hulu into the Disney+ app. If Hulu shows play on disneyplus.com instead of hulu.com, they will need a Disney+ adapter.
 - **Prime Video on amazon.com** is covered only under `/gp/video/`. A video started from another amazon.com page is not.
 - **English only on Netflix.** Its badge is matched as English text, so other display languages need a different pattern. The other services' markers do not depend on language.
-- **Watch together is new and untested on the real sites.** The tests run two browsers through a local relay against fake players. Jump on Netflix depends on an internal Netflix player interface that Netflix could change.
+- **Watch together is new and untested on the real sites.** 0.9 is the Netflix pilot: the first version meant to be tried on the real Netflix site. The tests run two browsers through a local relay against fake players. Seeking, play and pause on Netflix use an internal Netflix player interface that Netflix could change; play and pause fall back to the video if it does, but seeking has no fallback, because Netflix errors out if the video is moved directly.
+- **Shared skip buttons depend on Netflix's button names.** QuietSync recognises Skip intro, Skip recap and next episode by names other open-source tools use (`player-skip-intro`, `player-skip-recap`, `next-episode-seamless-button`). They haven't been checked on the real site yet. If Netflix renames them, pressing one only affects your own player. Netflix's automatic next episode at the end of a show, with no button pressed, isn't shared.
 - **Watch together positions are approximate on Hulu, HBO Max and Prime Video.** Those services put ads inside the show's own video, so QuietSync subtracts the ad time it saw in your tab. If you skip past an ad break by seeking, the drift notice can be off by that ad's length.
 - **Picture-in-picture is untested on the real sites.** Netflix marks its player as not allowing picture-in-picture; QuietSync clears that flag, which other extensions do too. If a service ever shows a black window, that's its copy protection, and there is no way around it. When the next episode starts, the floating window closes, because the service swaps in a new player.
 - **Browser playback only.** It does nothing for the apps on a TV, phone or streaming stick.

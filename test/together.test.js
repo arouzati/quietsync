@@ -97,7 +97,8 @@ beforeEach(async () => {
   const room = `TESTROOM${++roomCounter}`; // a fresh room per test
   for (const x of [a, b]) {
     for (const p of x.context.pages()) await p.close();
-    await x.worker.evaluate((s) => chrome.storage.local.set(s), { relayUrl, room, enabled: true });
+    await x.worker.evaluate((s) => chrome.storage.local.set(s), { relayUrl, room, enabled: true, debug: false });
+    await x.worker.evaluate(() => chrome.storage.session.set({ pilotLog: [] }));
   }
 });
 
@@ -346,6 +347,174 @@ test("on Netflix, ad time in the video clock doesn't count as drift, and Jump la
   assert.ok(Math.abs(target - (await time(pa))) < 3, `sought to ${target}`);
   await new Promise((r) => setTimeout(r, 3000));
   assert.equal(await notice(pb)(), null);
+});
+
+test("the whitelist passes the pause position, skips and next episode, and nothing else", () => {
+  const clean = protocol.qsCleanMessage;
+  assert.deepEqual(clean({ type: "control", action: "pause", time: 61.5, sentAt: 1765000000000, x: 1 }),
+    { type: "control", action: "pause", time: 61.5, sentAt: 1765000000000 });
+  assert.deepEqual(clean({ type: "control", action: "pause", time: "61", sentAt: -1 }), { type: "control", action: "pause" });
+  assert.deepEqual(clean({ type: "skip", kind: "intro", time: 90 }), { type: "skip", kind: "intro", time: 90 });
+  assert.equal(clean({ type: "skip", kind: "credits", time: 90 }), null);
+  assert.equal(clean({ type: "skip", kind: "recap" }), null);
+  assert.deepEqual(clean({ type: "next", from: "123", to: "456" }), { type: "next", from: "123", to: "456" });
+  assert.equal(clean({ type: "next", from: "123", to: "../evil" }), null);
+  assert.equal(clean({ type: "next", from: "123", to: "123" }), null);
+  assert.equal(clean({ type: "pilot-log", entry: {} }), null);
+});
+
+// 0.9: after a linked pause the partner stops PAUSE_CONFIRM_MS plus network
+// time later, so it is ahead. Once both are paused it seeks back, only then.
+test("on Netflix, after a linked pause the one ahead seeks back to the pauser's spot, never while playing", async () => {
+  const [pa, pb] = await openBoth(NETFLIX);
+  await pa.evaluate(() => document.getElementById("show").pause());
+  await eventually(paused(pb), true);
+  await eventually(async () => (await pb.evaluate(() => fake.seeks.length)) === 1, true);
+  await new Promise((r) => setTimeout(r, 1000)); // let both report their spot
+  const [ta, tb] = [await time(pa), await time(pb)];
+  assert.ok(Math.abs(ta - tb) < 0.3, `A at ${ta}, B at ${tb}`);
+  assert.equal(await pa.evaluate(() => fake.seeks.length), 0, "the pauser doesn't move");
+  for (const p of [pa, pb]) assert.equal(await p.evaluate(() => fake.seeksWhilePlaying), 0);
+  assert.equal(await paused(pa)(), true);
+  assert.equal(await paused(pb)(), true);
+
+  // Playing again links as before, and nothing seeks.
+  await pa.evaluate(() => document.getElementById("show").play());
+  await eventually(paused(pb), false);
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(await pb.evaluate(() => fake.seeks.length), 1);
+});
+
+test("on Netflix, a linked pause never seeks a partner who keeps playing (here, through its own ad)", async () => {
+  const [pa, pb] = await openBoth(NETFLIX);
+  // B is in its own ad, so it ignores A's pause and keeps playing.
+  await pb.evaluate(() => fake.setOverlay("Ad 30"));
+  await new Promise((r) => setTimeout(r, 1000));
+  await pa.evaluate(() => document.getElementById("show").pause());
+  await new Promise((r) => setTimeout(r, 3000));
+  assert.equal(await paused(pb)(), false);
+  for (const p of [pa, pb]) {
+    assert.equal(await p.evaluate(() => fake.seeks.length), 0);
+    assert.equal(await p.evaluate(() => fake.seeksWhilePlaying), 0);
+  }
+});
+
+test("on Netflix, the player session whose id starts with watch- is used, else the last one", async () => {
+  const [pa, pb] = await openBoth(NETFLIX);
+  await pb.evaluate(() => (fake.sessionIds = ["preview-1", "watch-abc", "trailer-2"]));
+  await pa.evaluate(() => document.getElementById("show").pause());
+  await eventually(paused(pb), true);
+  await eventually(async () => (await pb.evaluate(() => fake.seeks.length)) === 1, true);
+  const calls = await pb.evaluate(() => fake.playerCalls);
+  assert.ok(calls.length >= 2, calls.join(", "));
+  assert.ok(calls.every((c) => c.startsWith("watch-abc ")), calls.join(", "));
+
+  await pb.evaluate(() => { fake.sessionIds = ["preview-1", "trailer-2"]; fake.playerCalls = []; });
+  await pa.evaluate(() => document.getElementById("show").play());
+  await eventually(paused(pb), false);
+  assert.deepEqual(await pb.evaluate(() => fake.playerCalls), ["trailer-2 play"]);
+});
+
+test("on Netflix, play and pause go through Netflix's player, else the video, and debug logging says which", async () => {
+  await b.worker.evaluate(() => chrome.storage.local.set({ debug: true }));
+  const [pa, pb] = await openBoth(NETFLIX);
+  const lines = [];
+  pb.on("console", (m) => lines.push(m.text()));
+
+  await pa.evaluate(() => document.getElementById("show").pause());
+  await eventually(paused(pb), true);
+  assert.ok((await pb.evaluate(() => fake.playerCalls)).includes("session1 pause"));
+  await eventually(() => lines.some((l) => /pause ran/.test(l) && /netflix/.test(l)), true);
+
+  // A player without play()/pause(): the <video> element is used instead.
+  await pb.evaluate(() => { fake.playerHasPlayPause = false; fake.playerCalls = []; });
+  await pa.evaluate(() => document.getElementById("show").play());
+  await eventually(paused(pb), false);
+  assert.deepEqual(await pb.evaluate(() => fake.playerCalls), []);
+  await eventually(() => lines.some((l) => /play ran/.test(l) && /"video"|video/.test(l)), true);
+});
+
+test("on Netflix, Skip intro on one side moves the other to the same spot", async () => {
+  const [pa, pb] = await openBoth(NETFLIX);
+  await pa.evaluate(() => fake.addSkip("intro", 120));
+  await pa.click('[data-uia="player-skip-intro"]');
+  await eventually(async () => (await pb.evaluate(() => fake.seeks.length)) === 1, true);
+  const target = await pb.evaluate(() => fake.seeks[0] / 1000);
+  assert.ok(Math.abs(target - 121) < 2, `B sought to ${target}`); // 120 plus the time it takes to report
+  assert.ok(Math.abs((await time(pa)) - (await time(pb))) < 3);
+  assert.equal(await pa.evaluate(() => fake.seeks.length), 0);
+});
+
+test("on Netflix, Skip recap on one side moves the other to the same spot", async () => {
+  const [pa, pb] = await openBoth(NETFLIX);
+  await pb.evaluate(() => fake.addSkip("recap", 75));
+  await pb.click('[data-uia="player-skip-recap"] span');
+  await eventually(async () => (await pa.evaluate(() => fake.seeks.length)) === 1, true);
+  assert.ok(Math.abs((await pa.evaluate(() => fake.seeks[0] / 1000)) - 76) < 2);
+});
+
+test("on Netflix, next episode on one side opens the same title on the other", async () => {
+  const [pa, pb] = await openBoth(NETFLIX);
+  await pa.evaluate(() => fake.addNext("67890"));
+  await pa.click('[data-uia="next-episode-seamless-button"]');
+  assert.match(pa.url(), /\/watch\/67890$/);
+  await eventually(() => /\/watch\/67890$/.test(pb.url()), true);
+});
+
+test("next episode isn't followed by a partner on a different title", async () => {
+  const [pa, pb] = await openBoth(NETFLIX);
+  await pb.evaluate(() => history.pushState(null, "", "/watch/55555"));
+  await new Promise((r) => setTimeout(r, 2500));
+  await pa.evaluate(() => fake.addNext("67890"));
+  await pa.click('[data-uia="next-episode-seamless-button"]');
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.match(pb.url(), /\/watch\/55555$/);
+});
+
+const sessionLog = async (x) => {
+  const page = await x.context.newPage();
+  await page.goto(`chrome-extension://${new URL(x.worker.url()).host}/watch.html`);
+  await x.context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.click("#copy-log");
+  await page.waitForFunction(() => document.getElementById("copy-log").textContent === "Copied");
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  await page.close();
+  return text;
+};
+
+test("pilot log: nothing without debug logging; with it, ad breaks, pauses with delays and drift, copied from the Watch together page", async () => {
+  let [pa, pb] = await openBoth(NETFLIX);
+  await pa.evaluate(() => document.getElementById("show").pause());
+  await eventually(paused(pb), true);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepEqual(await a.worker.evaluate(() => chrome.storage.session.get({ pilotLog: [] })), { pilotLog: [] });
+  assert.match(await sessionLog(a), /0 entries/);
+
+  for (const x of [a, b]) await x.worker.evaluate(() => chrome.storage.local.set({ debug: true }));
+  [pa, pb] = await openBoth(NETFLIX);
+  await pa.evaluate(() => fake.setOverlay("Ad 30"));
+  await new Promise((r) => setTimeout(r, 2000));
+  await pa.evaluate(() => fake.endAd());
+  await new Promise((r) => setTimeout(r, 1000));
+  await pa.evaluate(() => document.getElementById("show").play()); // in case A waits for B
+  await pa.evaluate(() => document.getElementById("show").pause());
+  await eventually(paused(pb), true);
+  await new Promise((r) => setTimeout(r, 1500));
+
+  const logA = await sessionLog(a);
+  const logB = await sessionLog(b);
+  // Each line: "<ISO time> <event> <JSON fields>".
+  const entries = (log, event) =>
+    log.split("\n").filter((l) => l.split(" ").slice(1, -1).join(" ") === event).map((l) => JSON.parse(l.slice(l.indexOf("{"))));
+  const [adBreak] = entries(logA, "ad break");
+  assert.ok(adBreak && adBreak.seconds > 1 && Number.isFinite(adBreak.show), logA);
+  const [pauseSent] = entries(logA, "pause sent");
+  assert.ok(pauseSent && pauseSent.pressToSendMs >= 1500 && Number.isFinite(pauseSent.show), logA);
+  const [pauseReceived] = entries(logB, "pause received");
+  assert.ok(pauseReceived && Number.isFinite(pauseReceived.delayMs) && pauseReceived.partnerShow === pauseSent.show, logB);
+  assert.ok(entries(logB, "pause ran").some((e) => e.path === "netflix"), logB);
+  assert.ok(entries(logB, "drift").some((e) => Number.isFinite(e.seconds)), logB);
+  assert.match(logB, /include any difference between the two computers' clocks/);
 });
 
 test("closing the notice hides it until the gap changes", async () => {

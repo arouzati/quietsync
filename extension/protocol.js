@@ -106,6 +106,16 @@ function qsShortString(v, max, pattern) {
   return typeof v === "string" && v.length <= max && (!pattern || pattern.test(v)) ? v : null;
 }
 
+// A show position in seconds, or null.
+function qsShowTime(v) {
+  return typeof v === "number" && Number.isFinite(v) && v >= -60 && v <= QS_MAX_TIME ? v : null;
+}
+
+// A wall-clock time in ms (Date.now()), or null.
+function qsSentAt(v) {
+  return typeof v === "number" && Number.isFinite(v) && v > 0 && v < 1e14 ? v : null;
+}
+
 // Rebuild a partner message from known fields only; null if it isn't valid.
 function qsCleanMessage(msg) {
   if (!msg || typeof msg !== "object") return null;
@@ -113,16 +123,32 @@ function qsCleanMessage(msg) {
     case "hello":
     case "here":
       return { type: msg.type };
-    case "control":
-      return msg.action === "play" || msg.action === "pause" ? { type: "control", action: msg.action } : null;
+    case "control": {
+      if (msg.action !== "play" && msg.action !== "pause") return null;
+      const clean = { type: "control", action: msg.action };
+      const time = qsShowTime(msg.time);
+      if (time !== null) clean.time = time; // pause: where the pauser stopped
+      const sentAt = qsSentAt(msg.sentAt);
+      if (sentAt !== null) clean.sentAt = sentAt; // sender's clock, for the pilot log
+      return clean;
+    }
+    case "skip": {
+      // Netflix's Skip intro / Skip recap: where the presser landed.
+      if (msg.kind !== "intro" && msg.kind !== "recap") return null;
+      const time = qsShowTime(msg.time);
+      return time === null ? null : { type: "skip", kind: msg.kind, time };
+    }
+    case "next": {
+      // Netflix's next-episode button: from one title id to the next.
+      const from = qsShortString(msg.from, 20, /^\d+$/);
+      const to = qsShortString(msg.to, 20, /^\d+$/);
+      return from === null || to === null || from === to ? null : { type: "next", from, to };
+    }
     case "state": {
       const service = qsShortString(msg.service, 32, /^[a-z0-9-]+$/);
       const page = qsShortString(msg.page, 512);
       if (service === null || page === null) return null;
-      const time =
-        typeof msg.time === "number" && Number.isFinite(msg.time) && msg.time >= -60 && msg.time <= QS_MAX_TIME
-          ? msg.time
-          : null;
+      const time = qsShowTime(msg.time);
       return {
         type: "state",
         service,

@@ -59,6 +59,24 @@ async function copy(button, text, label) {
 $("copy").addEventListener("click", () => copy($("copy"), $("room").textContent, "Copy code"));
 $("copy-link").addEventListener("click", () => copy($("copy-link"), qsInviteLink($("room").textContent), "Copy invite link"));
 
+// Pilot log (debug logging only), kept by background.js in chrome.storage.session.
+async function sessionLogText() {
+  const { pilotLog = [] } = await chrome.storage.session.get({ pilotLog: [] });
+  const { debug } = await chrome.storage.local.get({ debug: false });
+  const head = [
+    `QuietSync ${chrome.runtime.getManifest().version} session log, copied ${new Date().toISOString()}`,
+    `Debug logging is ${debug ? "on" : "off"}. ${pilotLog.length} entries.`,
+    "Times are this computer's clock. Delays to the partner include any difference between the two computers' clocks.",
+    "",
+  ];
+  const lines = pilotLog.map((e) => {
+    const { at, event, ...rest } = e;
+    return `${new Date(at).toISOString()} ${event} ${JSON.stringify(rest)}`;
+  });
+  return [...head, ...lines].join("\n");
+}
+$("copy-log").addEventListener("click", async () => copy($("copy-log"), await sessionLogText(), "Copy session log"));
+
 // Opened from an invite link (background.js adds #join=<code>): ask first, since
 // joining lets whoever is in that room play and pause your show.
 let invitedCode = "";

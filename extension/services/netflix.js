@@ -12,6 +12,11 @@
 //   stitchedAds   optional: ads play inside the show's own <video> stream
 //   seekTo(v, s)  optional: how to move the player to s seconds (watch together)
 //   contentTime(v) optional: position in the show itself, in seconds
+//   playPause(v, a) optional: how to play ("play") or pause ("pause") the player
+//   sharedControl(el) optional: "intro", "recap" or "next" if el is one of the
+//                 service's skip buttons that watch together shares
+//   titleId()     optional: the id of the title being watched
+//   openTitle(id) optional: open that title (the partner pressed next episode)
 
 // Matches "Ad 1 of 5", "Ads 2 of 3", "Ad1 of 5", "Ad · 1 of 5", "Ad 1/5".
 // Position in the show from Netflix's own player, posted by netflix-page.js.
@@ -21,6 +26,26 @@ window.addEventListener("message", (event) => {
   const seconds = event.data.seconds;
   netflixTime = { seconds: Number.isFinite(seconds) ? seconds : null, at: Date.now() };
 });
+
+// Which way netflix-page.js ran a play or pause: Netflix's player or the
+// <video> element. Logged only with debug logging on.
+window.addEventListener("message", (event) => {
+  if (event.source !== window || !event.data || event.data.quietsync !== "played") return;
+  const { action, path } = event.data;
+  if ((action === "play" || action === "pause") && (path === "netflix" || path === "video" || path === "failed")) {
+    if (typeof pilotLog === "function") pilotLog(`${action} ran`, { path });
+  }
+});
+
+// Netflix's skip buttons. The data-uia names and class names come from other
+// open-source tools; they have not been checked on the real site yet.
+const NETFLIX_SKIP = {
+  intro: '[data-uia="player-skip-intro"]',
+  recap: '[data-uia="player-skip-recap"]',
+  // A generic skip button; "intro" or "recap" is read from its data-uia.
+  either: ".watch-video--skip-content-button",
+  next: '[data-uia="next-episode-seamless-button"], [data-uia="next-episode-seamless-button-draining"]',
+};
 
 const NETFLIX_AD_PATTERN = /(?:^|[^a-z])Ads?\s*[·:|\-]?\s*\d+\s*(?:of|\/)\s*\d+/i;
 // Some breaks show a countdown instead, "Ad 30" or "Ad 0:25", on a line of its
@@ -75,5 +100,30 @@ globalThis.QuietSyncService = {
   },
   seekTo(video, seconds) {
     window.postMessage({ quietsync: "seek", seconds }, location.origin);
+  },
+  // Netflix's own player plays and pauses if it offers to; netflix-page.js
+  // falls back to the <video> element and reports which ran.
+  playPause(video, action) {
+    window.postMessage({ quietsync: action }, location.origin);
+  },
+  sharedControl(el) {
+    if (!(el instanceof Element)) return null;
+    if (el.closest(NETFLIX_SKIP.intro)) return "intro";
+    if (el.closest(NETFLIX_SKIP.recap)) return "recap";
+    if (el.closest(NETFLIX_SKIP.next)) return "next";
+    const skip = el.closest(NETFLIX_SKIP.either);
+    if (skip) {
+      const uia = (skip.getAttribute("data-uia") || "") + " " + (skip.textContent || "");
+      return /recap/i.test(uia) ? "recap" : "intro";
+    }
+    return null;
+  },
+  titleId() {
+    const m = /^\/watch\/(\d+)/.exec(location.pathname);
+    return m ? m[1] : null;
+  },
+  openTitle(id) {
+    if (!/^\d{1,20}$/.test(id)) return;
+    location.assign(`https://www.netflix.com/watch/${id}`);
   },
 };

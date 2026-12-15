@@ -9,12 +9,54 @@
 //   same spot in the show. Netflix's player reports the position in the show
 //   itself, and that's the clock its seek uses too. It is posted every half
 //   second as { quietsync: "time", seconds }.
+// - Play and pause: watch together sends { quietsync: "play" } or "pause".
+//   Netflix's player does it if it offers play()/pause(); otherwise the
+//   <video> element does. Which one ran is posted back as
+//   { quietsync: "played", action, path: "netflix" | "video" | "failed" }.
 
+// Netflix can hold more than one player session (previews, for example).
+// The one playing the show has an id starting with "watch-", which is how
+// Firefox's picture-in-picture Netflix wrapper picks it. If none does, use
+// the last one.
 function netflixPlayer() {
   const videoPlayer = window.netflix.appContext.state.playerApp.getAPI().videoPlayer;
   const ids = videoPlayer.getAllPlayerSessionIds();
-  return videoPlayer.getVideoPlayerBySessionId(ids[ids.length - 1]);
+  const id = ids.find((s) => typeof s === "string" && s.startsWith("watch-")) || ids[ids.length - 1];
+  return videoPlayer.getVideoPlayerBySessionId(id);
 }
+
+// The show's <video>: the longest one on the page (ads and previews are short).
+function showVideo() {
+  let best = null;
+  for (const v of document.querySelectorAll("video")) {
+    const d = Number.isFinite(v.duration) ? v.duration : 0;
+    if (!best || d > (Number.isFinite(best.duration) ? best.duration : 0)) best = v;
+  }
+  return best;
+}
+
+window.addEventListener("message", (event) => {
+  if (event.source !== window || !event.data) return;
+  const action = event.data.quietsync;
+  if (action !== "play" && action !== "pause") return;
+  let path = "failed";
+  try {
+    const player = netflixPlayer();
+    if (player && typeof player[action] === "function") {
+      player[action]();
+      path = "netflix";
+    }
+  } catch {}
+  if (path === "failed") {
+    const video = showVideo();
+    if (video) {
+      path = "video";
+      const r = video[action]();
+      if (r && r.catch) r.catch(() => {});
+    }
+  }
+  window.postMessage({ quietsync: "played", action, path }, location.origin);
+});
 
 window.addEventListener("message", (event) => {
   if (event.source !== window || !event.data || event.data.quietsync !== "seek") return;

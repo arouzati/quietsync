@@ -12,7 +12,15 @@
 //   ad and you get AD_GRACE_SECONDS past where it began, you wait too.
 // - Drift: if your show positions are more than DRIFT_SECONDS apart (one of you
 //   skipped around), both of you get a notice. Whoever clicks "Jump" moves their
-//   own player to the other's position. Nothing is ever seeked automatically.
+//   own player to the other's position.
+// - Pause alignment: the partner pauses PAUSE_CONFIRM_MS plus network time after
+//   whoever pressed pause. The pause carries the presser's show position, and
+//   once both players are paused, whoever is ahead of it seeks back there. This
+//   is the only automatic seek, and it never happens while a player is playing.
+// - Shared skip buttons (adapter: sharedControl): Skip intro / Skip recap move
+//   the partner to the same show position; next episode opens the same title.
+// - Pilot log (debug logging only): ad breaks, pauses and plays with their
+//   delay, and drift readings, kept in the browser for "Copy session log".
 
 const TOGETHER_TICK_MS = 500;
 const STATE_EVERY_MS = 2000;
@@ -22,7 +30,12 @@ const AD_GRACE_SECONDS = 60; // fallback: wait if this far past the partner's br
 const CATCH_UP_SECONDS = 1.5; // after a wait, play on once the partner is this close behind
 const PARTNER_STALE_MS = 10000;
 const PAUSE_CONFIRM_MS = 1500; // a pause is passed on only if no ad starts within this
-const PAUSED_PARTNER_MS = 4000; // stop waiting for a partner who has been paused this long // no state from the partner this long: treat as gone
+const PAUSED_PARTNER_MS = 4000; // stop waiting for a partner who has been paused this long
+const PAUSE_ALIGN_SECONDS = 0.5; // once both are paused, whoever is ahead of the pause by more seeks back
+const ACT_SETTLE_MS = 3000; // a play/pause we asked for that never happened stops being "ours" after this
+const SKIP_SETTLE_MS = 1000; // after a skip's seek, wait this long for a fresh show position
+const NEXT_WAIT_MS = 15000; // after next episode is pressed, watch this long for the new title
+const PILOT_DRIFT_EVERY_MS = 10000; // pilot log: one drift reading this often
 
 const together = {
   port: null,
@@ -43,7 +56,24 @@ const together = {
   pendingPause: null,
   partnerPausedOnPurpose: false, // they pressed pause while we were waiting
   partnerPausedSince: null, // while waiting: when the partner was first seen paused outside an ad
+  pauseAt: null, // { time, page }: show position of the last linked pause, until both are paused there
+  pressedAt: null, // pilot log: when you pressed pause, for its delay
+  adStart: null, // pilot log: { show, at, clock } where and when our current ad break began
+  lastDriftLog: 0,
 };
+
+// Pilot log, only with debug logging on: to the console, and to the
+// background, which keeps the session's entries for "Copy session log".
+function pilotLog(event, data = {}) {
+  if (!debug) return;
+  log(`pilot: ${event}`, data);
+  if (!together.port) return;
+  try {
+    together.port.postMessage({ type: "pilot-log", entry: { at: Date.now(), service: service.id, event, ...data } });
+  } catch {}
+}
+
+const round = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
 
 // The show's player: the longest video on the page (ads and previews are short).
 function mainVideo() {
@@ -113,9 +143,13 @@ function samePage() {
 }
 
 // Run a play() or pause() ourselves, without it being sent back as the user's.
+// The adapter may do it through the service's own player (Netflix).
 function act(video, action) {
   if (action === "pause" ? video.paused : !video.paused) return;
   together.ours.set(video, action);
+  // If it never happens, stop treating the next such event as ours.
+  setTimeout(() => together.ours.get(video) === action && together.ours.delete(video), ACT_SETTLE_MS);
+  if (service.playPause) return service.playPause(video, action);
   const r = video[action]();
   if (r && r.catch) r.catch(() => together.ours.delete(video));
 }
@@ -135,15 +169,25 @@ function onUserPlayPause(event) {
   }
   clearTimeout(together.pendingPause);
   if (action === "pause") {
+    const pressedAt = Date.now();
     // When an ad break starts, the show's player pauses a moment before the
     // ad's marker appears. Wait, and pass the pause on only if it wasn't one.
     together.pendingPause = setTimeout(() => {
-      if (video.paused && !isAdPlaying() && samePage()) send({ type: "control", action });
+      if (video.paused && !isAdPlaying() && samePage()) {
+        const time = contentTime(video);
+        send({ type: "control", action, time: Number.isFinite(time) ? time : null, sentAt: Date.now() });
+        if (Number.isFinite(time)) together.pauseAt = { time, page: pageKey() };
+        pilotLog("pause sent", { show: round(time), pressToSendMs: Date.now() - pressedAt });
+      }
       sendState(true);
     }, PAUSE_CONFIRM_MS);
     return;
   }
-  if (samePage()) send({ type: "control", action });
+  together.pauseAt = null;
+  if (samePage()) {
+    send({ type: "control", action, sentAt: Date.now() });
+    pilotLog("play sent", { show: round(contentTime(video)) });
+  }
   sendState(true);
 }
 
@@ -185,13 +229,32 @@ function onPartnerMessage(msg) {
   } else if (msg.type === "control" && samePage()) {
     const video = mainVideo();
     if (!video || isAdPlaying()) return;
+    pilotLog(`${msg.action} received`, {
+      show: round(contentTime(video)),
+      partnerShow: round(msg.time),
+      // Includes any difference between the two computers' clocks.
+      delayMs: msg.sentAt ? Date.now() - msg.sentAt : null,
+    });
     if (msg.action === "pause") {
       if (together.held) together.partnerPausedOnPurpose = true;
+      together.pauseAt = msg.time != null ? { time: msg.time, page: pageKey() } : null;
       act(video, "pause");
     } else {
+      together.pauseAt = null;
       together.partnerPausedOnPurpose = false;
       if (!together.partner.ad) act(video, "play");
     }
+  } else if (msg.type === "skip" && samePage()) {
+    const video = mainVideo();
+    if (!video || isAdPlaying()) return;
+    const target = msg.time + (rawTime(video) - contentTime(video)); // onto this player's own clock
+    pilotLog(`skip ${msg.kind} received`, { show: round(contentTime(video)), to: round(msg.time) });
+    seekTo(video, target);
+  } else if (msg.type === "next" && partnerHere()) {
+    // By now the partner is on the new title, so match on where they came from.
+    if (!service.titleId || !service.openTitle || service.titleId() !== msg.from) return;
+    pilotLog("next episode received", { from: msg.from, to: msg.to });
+    service.openTitle(msg.to);
   } else if (msg.type === "peer-joined" || msg.type === "hello" || msg.type === "here") {
     sendState(true);
   } else if (msg.type === "peer-left") {
@@ -283,6 +346,7 @@ function togetherTick() {
   }
   const myAd = isAdPlaying();
   if (service.stitchedAds) countAdTime(video, myAd);
+  pilotAdBreak(video, myAd);
   sendState(false);
   const same = samePage();
   const partnerAd = same && together.partner.ad;
@@ -316,6 +380,8 @@ function togetherTick() {
     sendState(true);
   }
 
+  alignPause(video, myAd, partnerAd);
+
   if (together.held) {
     together.driftTicks = 0;
     return showNotice(
@@ -327,6 +393,10 @@ function togetherTick() {
   // No drift notice while either side is in an ad, or the partner is waiting
   // for us on purpose: that gap closes by itself.
   const d = myAd || partnerAd || (same && together.partner.waiting) ? null : drift();
+  if (d !== null && Date.now() - together.lastDriftLog > PILOT_DRIFT_EVERY_MS) {
+    together.lastDriftLog = Date.now();
+    pilotLog("drift", { seconds: round(d), show: round(contentTime(video)), playing: !video.paused });
+  }
   if (d === null || Math.abs(d) < BACK_IN_SYNC_SECONDS) {
     together.driftTicks = 0;
     together.dismissedAt = null;
@@ -338,7 +408,84 @@ function togetherTick() {
   if (together.dismissedAt !== null && Math.abs(d - together.dismissedAt) < DRIFT_SECONDS) return;
   together.dismissedAt = null;
   log("watch together: drift", { drift: d, show: contentTime(video), video: video.currentTime, partner: partnerNow() });
+  pilotLog("drift notice", { seconds: round(d) });
   showNotice(describeDrift(d), true);
+}
+
+// After a linked pause, both players stop: the presser where they pressed, the
+// partner PAUSE_CONFIRM_MS plus network time later. Once both are paused,
+// whoever is ahead of the presser's spot seeks back to it. Never while playing.
+function alignPause(video, myAd, partnerAd) {
+  const at = together.pauseAt;
+  if (!at) return;
+  if (at.page !== pageKey() || !samePage() || myAd || partnerAd) {
+    together.pauseAt = null;
+    return;
+  }
+  if (!video.paused || together.partner.playing) return; // not both paused yet
+  together.pauseAt = null;
+  const ahead = contentTime(video) - at.time;
+  if (!(ahead > PAUSE_ALIGN_SECONDS)) return;
+  if (!video.paused) return; // checked again right before moving
+  pilotLog("pause aligned", { from: round(contentTime(video)), to: round(at.time), ahead: round(ahead) });
+  seekTo(video, at.time + (rawTime(video) - contentTime(video)));
+  sendState(true);
+}
+
+// Pilot log: where each of our ad breaks began and how long it ran.
+function pilotAdBreak(video, myAd) {
+  if (myAd && !together.adStart) {
+    together.adStart = { show: contentTime(video), at: Date.now(), clock: rawTime(video) };
+  } else if (!myAd && together.adStart) {
+    const a = together.adStart;
+    together.adStart = null;
+    pilotLog("ad break", {
+      show: round(a.show),
+      seconds: round((Date.now() - a.at) / 1000),
+      // How far the player's own clock moved during the break.
+      clockAdvance: round(rawTime(video) - a.clock),
+    });
+  }
+}
+
+// Shared skip buttons: Skip intro / Skip recap and next episode (adapter:
+// sharedControl(element) gives "intro", "recap", "next" or null).
+function onSharedControl(event) {
+  if (!service.sharedControl || !event.isTrusted) return;
+  const kind = service.sharedControl(event.target);
+  if (!kind || !samePage()) return;
+  if (kind === "next") {
+    const from = service.titleId && service.titleId();
+    if (!from) return;
+    const started = Date.now();
+    const check = setInterval(() => {
+      const to = service.titleId();
+      if (to && to !== from) {
+        clearInterval(check);
+        send({ type: "next", from, to });
+        pilotLog("next episode sent", { from, to });
+      } else if (Date.now() - started > NEXT_WAIT_MS) {
+        clearInterval(check);
+        pilotLog("next episode: no new title seen", { from });
+      }
+    }, 250);
+    return;
+  }
+  // Skip intro / recap: send where the player landed, once its position is fresh.
+  const video = mainVideo();
+  if (!video) return;
+  const before = contentTime(video);
+  const report = () => {
+    clearTimeout(fallback);
+    setTimeout(() => {
+      const time = contentTime(video);
+      if (!Number.isFinite(time) || !samePage()) return;
+      send({ type: "skip", kind, time });
+      pilotLog(`skip ${kind} sent`, { from: round(before), to: round(time) });
+    }, SKIP_SETTLE_MS);
+  };
+  video.addEventListener("seeked", report, { once: true });
+  const fallback = setTimeout(() => video.removeEventListener("seeked", report), NEXT_WAIT_MS);
 }
 
 function connectTogether() {
@@ -361,6 +508,7 @@ function connectTogether() {
 }
 
 document.addEventListener("play", onUserPlayPause, true);
+document.addEventListener("click", onSharedControl, true);
 document.addEventListener("pause", onUserPlayPause, true);
 // Tell the partner right away when you move around in the show.
 document.addEventListener("seeked", (e) => e.target === mainVideo() && sendState(true), true);
