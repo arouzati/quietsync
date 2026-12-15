@@ -94,7 +94,7 @@ const round = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
 // The show's player: the longest video on the page (ads and previews are short).
 function mainVideo() {
   let best = null;
-  for (const v of document.querySelectorAll("video")) {
+  for (const v of qsVideos()) {
     const d = Number.isFinite(v.duration) ? v.duration : 0;
     if (!best || d > (Number.isFinite(best.duration) ? best.duration : 0)) best = v;
   }
@@ -530,6 +530,21 @@ function connectTogether() {
 
 document.addEventListener("play", onUserPlayPause, true);
 document.addEventListener("click", onSharedControl, true);
+// A video inside a shadow root (Apple TV) doesn't pass its play, pause,
+// seeked and timeupdate events up to the document, so listen on it directly.
+const listenedVideos = new WeakSet();
+function listenInShadow() {
+  for (const v of qsVideos()) {
+    if (listenedVideos.has(v) || v.getRootNode() === document) continue;
+    listenedVideos.add(v);
+    v.addEventListener("play", onUserPlayPause);
+    v.addEventListener("pause", onUserPlayPause);
+    v.addEventListener("seeked", () => v === mainVideo() && sendState(true));
+    v.addEventListener("timeupdate", () => tickOnEvent());
+  }
+}
+listenInShadow();
+setInterval(listenInShadow, 1000);
 document.addEventListener("pause", onUserPlayPause, true);
 // Tell the partner right away when you move around in the show.
 document.addEventListener("seeked", (e) => e.target === mainVideo() && sendState(true), true);

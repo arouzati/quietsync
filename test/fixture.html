@@ -12,7 +12,19 @@
     <video id="ad"></video>
   </div>
   <script>
+    // Apple TV keeps its player's <video> inside a shadow root.
+    if (location.hostname === "tv.apple.com") {
+      const host = document.createElement("amp-video-player");
+      const root = host.attachShadow({ mode: "open" });
+      root.appendChild(document.getElementById("show"));
+      document.getElementById("movie_player").appendChild(host);
+    }
     window.fake = {
+      // A player by id, also inside the Apple TV player's shadow root.
+      el(id) {
+        const host = document.querySelector("amp-video-player");
+        return document.getElementById(id) || (host && host.shadowRoot.getElementById(id));
+      },
       setOverlay(text) { document.getElementById("overlay").textContent = text; },
       // Each service's ad marker, as its real player draws it during a break.
       markers: {
@@ -48,7 +60,7 @@
         buf.setUint16(32, 1, true); buf.setUint16(34, 8, true);
         str(36, "data"); buf.setUint32(40, n, true);
         for (let i = 0; i < n; i++) buf.setUint8(44 + i, 128); // 8-bit silence
-        const v = document.getElementById(id);
+        const v = this.el(id);
         v.src = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
         await v.play();
       },

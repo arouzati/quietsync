@@ -66,7 +66,7 @@ async function launch() {
       "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
     ],
   });
-  for (const host of ["www.netflix.com", "www.youtube.com"]) {
+  for (const host of ["www.netflix.com", "www.youtube.com", "www.hulu.com", "www.hbomax.com", "www.primevideo.com", "tv.apple.com"]) {
     await context.route(`https://${host}/**`, (route) =>
       route.fulfill({ status: 200, contentType: "text/html", body: FIXTURE })
     );
@@ -138,9 +138,9 @@ async function openBoth(url = NETFLIX) {
   return pages;
 }
 
-const paused = (page) => () => page.evaluate(() => document.getElementById("show").paused);
+const paused = (page) => () => page.evaluate(() => fake.el("show").paused);
 const notice = (page) => () => page.evaluate(() => fake.noticeText());
-const time = (page) => page.evaluate(() => document.getElementById("show").currentTime);
+const time = (page) => page.evaluate(() => fake.el("show").currentTime);
 
 test("both browsers join the room and see each other", async () => {
   await eventually(status(a), "connected:1");
@@ -494,6 +494,39 @@ test("next episode isn't followed by a partner on a different title", async () =
   await new Promise((r) => setTimeout(r, 2500));
   assert.match(pb.url(), /\/watch\/55555$/);
   assert.match(pa.url(), /\/watch\/67890$/);
+});
+
+// 0.9: the other services. They seek the <video> itself (no Netflix player).
+const OTHER_SERVICES = {
+  Hulu: "https://www.hulu.com/watch/12345",
+  "HBO Max": "https://www.hbomax.com/video/watch/12345",
+  "Prime Video": "https://www.primevideo.com/detail/12345",
+  "Apple TV (video in a shadow root)": "https://tv.apple.com/us/episode/some-show/umc.cmc.12345",
+};
+for (const [name, url] of Object.entries(OTHER_SERVICES)) {
+  test(`on ${name}, play and pause link, and after a pause both stop at the same spot`, async () => {
+    const [pa, pb] = await openBoth(url);
+    await pa.evaluate(() => fake.el("show").pause());
+    await eventually(paused(pb), true);
+    await new Promise((r) => setTimeout(r, 2000));
+    const [ta, tb] = [await time(pa), await time(pb)];
+    assert.ok(Math.abs(ta - tb) < 0.3, `A at ${ta}, B at ${tb}`);
+    assert.equal(await paused(pa)(), true);
+    assert.equal(await paused(pb)(), true);
+    await pb.evaluate(() => fake.el("show").play());
+    await eventually(paused(pa), false);
+  });
+}
+
+test("on Apple TV, nothing is muted (it has no ads) and the pill finds the player in its shadow root", async () => {
+  const page = await a.context.newPage();
+  await page.goto(OTHER_SERVICES["Apple TV (video in a shadow root)"]);
+  await page.waitForFunction(() => document.querySelector("[data-quietsync-pill]"));
+  await page.evaluate((s) => fake.fakePlaying("show", s), SHOW_SECONDS);
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(await page.evaluate(() => fake.el("show").muted), false);
+  // Two players: #ad in the page and #show inside the shadow root.
+  assert.match(await page.evaluate(() => fake.pillText()), /on \(2 players\)/);
 });
 
 const sessionLog = async (x) => {

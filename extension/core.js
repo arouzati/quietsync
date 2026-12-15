@@ -168,10 +168,23 @@ function flagSuspectVideos(videos) {
   }
 }
 
+// Every video on the page. Some players (Apple TV) keep theirs inside a
+// shadow root, so the adapter can say where to look (findVideos).
+function qsVideos() {
+  if (service.findVideos) {
+    try {
+      return [...service.findVideos()];
+    } catch (e) {
+      log("adapter error", e);
+    }
+  }
+  return [...document.querySelectorAll("video")];
+}
+
 function check() {
   if (!chrome.runtime || !chrome.runtime.id) return stop(); // orphaned after extension reload
 
-  const videos = [...document.querySelectorAll("video")];
+  const videos = qsVideos();
 
   if (!enabled) {
     countBreak(false);

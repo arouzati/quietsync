@@ -13,6 +13,9 @@ It does not block, skip or hide ads. It only turns the sound off for their durat
 | Hulu | www.hulu.com | the ad countdown bar (`AdUnitView__adBar`) | not yet |
 | HBO Max | www.hbomax.com (also the older play.hbomax.com, play.max.com) | the ad timer (`data-testid="player-ux-ad-timer"`) | not yet |
 | Prime Video | www.primevideo.com, www.amazon.com/gp/video | the ad timer (`atvwebplayersdk-ad-timer`) | not yet |
+| Apple TV | tv.apple.com | nothing: Apple TV has no plan with ads, so QuietSync only does watch together there | not yet |
+
+For HBO Max, Hulu, Prime Video and Apple TV, [docs/other-services-checklist.md](docs/other-services-checklist.md) lists what to try on the real sites.
 
 "Not yet" means the marker comes from how other open-source tools describe each player, and the automated tests pass against a copy of it, but nobody has watched QuietSync mute a real ad break there. If one of these stays loud during an ad, turn on debug logging (below) and the console shows what to fix.
 
@@ -106,7 +109,7 @@ The tests check the extension's own logic. They cannot tell you whether a servic
 - `extension/pip.js`: picture-in-picture (the PiP button, the shortcut, and Chrome's automatic picture-in-picture on tab switch).
 - `extension/together.js`: watch together in the player tab (linked play and pause, waiting out ads, the drift notice).
 - `extension/watch.html`, `extension/watch-page.js`: the Watch together page, where you start or join a room (and, under Advanced, can set your own relay).
-- `extension/services/`: one small file per service saying how to spot its ads. `netflix-page.js` runs seeking, play and pause through Netflix's own player, since Netflix errors out if an extension moves its video directly.
+- `extension/services/`: one small file per service saying how to spot its ads (and, for Apple TV, where its video is). `netflix-page.js` runs seeking, play and pause through Netflix's own player, since Netflix errors out if an extension moves its video directly.
 - `relay/`: the relay server for watch together, a Cloudflare Worker. Adding a service means a new file here, a `content_scripts` entry in the manifest, and its marker in `test/fixture.html`.
 - `extension/background.js`: toolbar click, right-click menu and badge.
 - `extension/stats.html`, `extension/stats-page.js`: the ad-free stats page and its shareable card.
@@ -116,7 +119,7 @@ The tests check the extension's own logic. They cannot tell you whether a servic
 - `extension/icons/`: toolbar and extension icons. `icon.svg` is the source; the PNGs are rendered from it.
 - `test/`: the automated tests and the fake player page.
 
-Upgrading to 0.9: both of you need 0.9 for the pause alignment and the shared skip buttons. With one side on 0.8, play and pause still link, and the rest is ignored. See [docs/netflix-pilot-checklist.md](docs/netflix-pilot-checklist.md) for what to try on the real Netflix site.
+Upgrading to 0.9: 0.9 adds tv.apple.com to the sites QuietSync runs on, so Chrome may turn the extension off until you accept on its card in `chrome://extensions`. Both of you need 0.9 for the pause alignment and the shared skip buttons. With one side on 0.8, play and pause still link, and the rest is ignored. See [docs/netflix-pilot-checklist.md](docs/netflix-pilot-checklist.md) for what to try on the real Netflix site.
 
 Upgrading to 0.8: invite links add the invite page's address to the sites QuietSync runs on, so Chrome may turn the extension off until you accept on its card in `chrome://extensions`. Invite links also need the relay redeployed (`npx wrangler deploy` in `relay/`) so it serves the invite page.
 
@@ -125,11 +128,14 @@ Upgrading to 0.6: watch together now encrypts everything and uses longer room co
 ## Limits
 
 - **Only Netflix is confirmed on the real site.** See the table above.
+- **Apple TV is watch together only.** It has no plan with ads. Live sports there have commercial breaks, which QuietSync doesn't recognise. Apple's player can hide its video inside its own page element; QuietSync looks there using element names other extensions use, which haven't been checked on the real site.
+- **Skip intro, Skip recap and next episode are shared on Netflix only.**
+- **Moving the player on HBO Max, Hulu, Prime Video and Apple TV sets the video's position directly** (after a pause, and for **Jump**). Netflix errors out when that is done to its player; whether these four mind hasn't been checked.
 - **It depends on each service's player.** If a service renames or removes its ad marker, detection stops for that service. The badge on the toolbar icon staying blank during an ad is the sign; turn on debug logging to see what to match.
 - **Hulu is moving into Disney+.** Disney is folding Hulu into the Disney+ app. If Hulu shows play on disneyplus.com instead of hulu.com, they will need a Disney+ adapter.
 - **Prime Video on amazon.com** is covered only under `/gp/video/`. A video started from another amazon.com page is not.
 - **English only on Netflix.** Its badge is matched as English text, so other display languages need a different pattern. The other services' markers do not depend on language.
-- **Watch together is new and untested on the real sites.** 0.9 is the Netflix pilot: the first version meant to be tried on the real Netflix site. The tests run two browsers through a local relay against fake players. Seeking, play and pause on Netflix use an internal Netflix player interface that Netflix could change; play and pause fall back to the video if it does, but seeking has no fallback, because Netflix errors out if the video is moved directly.
+- **Watch together is new and untested on the real sites.** 0.9 is the pilot: the first version meant to be tried on the real sites, Netflix first. The tests run two browsers through a local relay against fake players. Seeking, play and pause on Netflix use an internal Netflix player interface that Netflix could change; play and pause fall back to the video if it does, but seeking has no fallback, because Netflix errors out if the video is moved directly.
 - **Shared skip buttons depend on Netflix's button names.** QuietSync recognises Skip intro, Skip recap and next episode by names other open-source tools use (`player-skip-intro`, `player-skip-recap`, `next-episode-seamless-button`). They haven't been checked on the real site yet. If Netflix renames them, pressing one only affects your own player.
 - **Next episode is spotted from the address.** A jump straight from one `/watch/` page to another counts as the next episode. If you pick a new show from Netflix's end-of-episode screen, that is a direct jump too, and your partner goes with you.
 - **Watch together positions are approximate on Hulu, HBO Max and Prime Video.** Those services put ads inside the show's own video, so QuietSync subtracts the ad time it saw in your tab. If you skip past an ad break by seeking, the drift notice can be off by that ad's length.

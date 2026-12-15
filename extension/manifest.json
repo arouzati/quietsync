@@ -61,6 +61,11 @@
       "run_at": "document_idle"
     },
     {
+      "matches": ["https://tv.apple.com/*"],
+      "js": ["services/appletv.js", "core.js", "together.js", "pip.js"],
+      "run_at": "document_idle"
+    },
+    {
       "matches": ["https://www.primevideo.com/*", "https://www.amazon.com/gp/video/*"],
       "js": ["services/primevideo.js", "core.js", "together.js", "pip.js"],
       "run_at": "document_idle"
