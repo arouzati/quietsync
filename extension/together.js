@@ -18,7 +18,11 @@
 //   once both players are paused, whoever is ahead of it seeks back there. This
 //   is the only automatic seek, and it never happens while a player is playing.
 // - Shared skip buttons (adapter: sharedControl): Skip intro / Skip recap move
-//   the partner to the same show position; next episode opens the same title.
+//   the partner to the same show position.
+// - Next episode (adapter: titleId, openTitle): if your tab goes straight from
+//   one title to another while you were both on the first (Netflix's
+//   next-episode button or its autoplay), your partner opens the new one.
+//   Going through any other page first (picking another show) isn't shared.
 // - Pilot log (debug logging only): ad breaks, pauses and plays with their
 //   delay, and drift readings, kept in the browser for "Copy session log".
 
@@ -34,7 +38,9 @@ const PAUSED_PARTNER_MS = 4000; // stop waiting for a partner who has been pause
 const PAUSE_ALIGN_SECONDS = 0.5; // once both are paused, whoever is ahead of the pause by more seeks back
 const ACT_SETTLE_MS = 3000; // a play/pause we asked for that never happened stops being "ours" after this
 const SKIP_SETTLE_MS = 1000; // after a skip's seek, wait this long for a fresh show position
-const NEXT_WAIT_MS = 15000; // after next episode is pressed, watch this long for the new title
+const SKIP_WAIT_MS = 15000; // after a skip button is pressed, watch this long for its seek
+const TITLE_KEY = "quietsync-title"; // sessionStorage: the last title, across a page reload
+const TITLE_FRESH_MS = 30000; // a remembered title older than this is ignored
 const PILOT_DRIFT_EVERY_MS = 10000; // pilot log: one drift reading this often
 
 const together = {
@@ -60,7 +66,17 @@ const together = {
   pressedAt: null, // pilot log: when you pressed pause, for its delay
   adStart: null, // pilot log: { show, at, clock } where and when our current ad break began
   lastDriftLog: 0,
+  title: loadTitle(), // { id, linked }: the title this tab was on, and whether the partner was too
 };
+
+// The title from before a page reload (Netflix may reload on next episode).
+function loadTitle() {
+  try {
+    const t = JSON.parse(sessionStorage.getItem(TITLE_KEY));
+    if (t && typeof t.id === "string" && Date.now() - t.at < TITLE_FRESH_MS) return { id: t.id, linked: !!t.linked };
+  } catch {}
+  return { id: null, linked: false };
+}
 
 // Pilot log, only with debug logging on: to the console, and to the
 // background, which keeps the session's entries for "Copy session log".
@@ -338,6 +354,7 @@ function partnerStuck() {
 function togetherTick() {
   if (!chrome.runtime || !chrome.runtime.id) return clearInterval(togetherTimer);
   const inRoom = together.status.state === "connected";
+  if (inRoom) watchTitle();
   const video = mainVideo();
   if (!inRoom || !video) {
     hideNotice();
@@ -453,24 +470,7 @@ function pilotAdBreak(video, myAd) {
 function onSharedControl(event) {
   if (!service.sharedControl || !event.isTrusted) return;
   const kind = service.sharedControl(event.target);
-  if (!kind || !samePage()) return;
-  if (kind === "next") {
-    const from = service.titleId && service.titleId();
-    if (!from) return;
-    const started = Date.now();
-    const check = setInterval(() => {
-      const to = service.titleId();
-      if (to && to !== from) {
-        clearInterval(check);
-        send({ type: "next", from, to });
-        pilotLog("next episode sent", { from, to });
-      } else if (Date.now() - started > NEXT_WAIT_MS) {
-        clearInterval(check);
-        pilotLog("next episode: no new title seen", { from });
-      }
-    }, 250);
-    return;
-  }
+  if ((kind !== "intro" && kind !== "recap") || !samePage()) return;
   // Skip intro / recap: send where the player landed, once its position is fresh.
   const video = mainVideo();
   if (!video) return;
@@ -485,7 +485,28 @@ function onSharedControl(event) {
     }, SKIP_SETTLE_MS);
   };
   video.addEventListener("seeked", report, { once: true });
-  const fallback = setTimeout(() => video.removeEventListener("seeked", report), NEXT_WAIT_MS);
+  const fallback = setTimeout(() => video.removeEventListener("seeked", report), SKIP_WAIT_MS);
+}
+
+// Next episode, by button or autoplay: a direct jump from one title to
+// another while the partner was on the first. A stop on any other page in
+// between (the browse page, say) resets it, so picking another show stays yours.
+function watchTitle() {
+  if (!service.titleId) return;
+  const id = service.titleId();
+  const prev = together.title;
+  if (id !== prev.id) {
+    if (prev.id && id && prev.linked) {
+      send({ type: "next", from: prev.id, to: id });
+      pilotLog("next episode sent", { from: prev.id, to: id });
+    }
+    together.title = { id, linked: false };
+  } else if (id) {
+    together.title.linked = samePage();
+  }
+  try {
+    sessionStorage.setItem(TITLE_KEY, JSON.stringify({ ...together.title, at: Date.now() }));
+  } catch {}
 }
 
 function connectTogether() {

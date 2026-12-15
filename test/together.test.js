@@ -461,14 +461,39 @@ test("on Netflix, next episode on one side opens the same title on the other", a
   await eventually(() => /\/watch\/67890$/.test(pb.url()), true);
 });
 
+test("on Netflix, autoplay's next episode in place opens the same title on the other side", async () => {
+  const [pa, pb] = await openBoth(NETFLIX);
+  await pa.evaluate(() => fake.autoplayNext("67890", false));
+  await eventually(() => /\/watch\/67890$/.test(pb.url()), true);
+});
+
+test("on Netflix, autoplay's next episode with a page reload opens the same title on the other side", async () => {
+  const [pa, pb] = await openBoth(NETFLIX);
+  await pa.evaluate(() => fake.autoplayNext("67890", true));
+  await pa.waitForURL(/\/watch\/67890$/);
+  await eventually(() => /\/watch\/67890$/.test(pb.url()), true, 10000);
+});
+
+test("picking another show by way of the browse page isn't shared", async () => {
+  const [pa, pb] = await openBoth(NETFLIX);
+  await pa.evaluate(() => history.pushState(null, "", "/browse"));
+  await new Promise((r) => setTimeout(r, 1500));
+  await pa.evaluate(() => history.pushState(null, "", "/watch/55555"));
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.match(pb.url(), /\/watch\/12345$/);
+});
+
 test("next episode isn't followed by a partner on a different title", async () => {
   const [pa, pb] = await openBoth(NETFLIX);
+  await pb.evaluate(() => history.pushState(null, "", "/browse"));
+  await new Promise((r) => setTimeout(r, 1500));
   await pb.evaluate(() => history.pushState(null, "", "/watch/55555"));
   await new Promise((r) => setTimeout(r, 2500));
   await pa.evaluate(() => fake.addNext("67890"));
   await pa.click('[data-uia="next-episode-seamless-button"]');
   await new Promise((r) => setTimeout(r, 2500));
   assert.match(pb.url(), /\/watch\/55555$/);
+  assert.match(pa.url(), /\/watch\/67890$/);
 });
 
 const sessionLog = async (x) => {

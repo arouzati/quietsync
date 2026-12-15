@@ -42,7 +42,10 @@ Use a show with an intro and a "previously on" recap (episode 2 or later of a se
 - [ ] Next episode: near the end, one person presses the "Next Episode" button. The other's tab opens the same episode. Console: `pilot: next episode sent` and `next episode received`.
 - [ ] After next episode, the reloaded tab starts playing on its own (or note that you had to press play).
 - [ ] After next episode, both are still linked (pause on one pauses the other).
-- [ ] Let one side's episode run to the end with no button pressed. Netflix's automatic next episode isn't shared; note what happens on the other side.
+- [ ] Let one side's episode run to the end with no button pressed. When Netflix moves on by itself, the other side opens the same episode. Console: `pilot: next episode sent` and `next episode received`.
+- [ ] Note whether Netflix's autoplay changes the address in place or reloads the page (watch whether the console clears). Both should work.
+- [ ] From the end-of-episode screen, pick a different show instead. Note whether your partner was moved. If so, that's the known limit in the README.
+- [ ] Go back to the browse page, pick a different show. Your partner is not moved.
 
 ## 5. Session log
 

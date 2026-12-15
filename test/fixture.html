@@ -104,6 +104,12 @@
         b.addEventListener("click", () => { show().currentTime = toSeconds + fake.netflixAdOffset; b.remove(); });
         document.getElementById("movie_player").appendChild(b);
       };
+      // Netflix's autoplay at the end of an episode: the next title, either in
+      // place (no reload) or as a fresh page load.
+      fake.autoplayNext = (titleId, reload) => {
+        if (reload) location.assign(`/watch/${titleId}`);
+        else history.pushState(null, "", `/watch/${titleId}`);
+      };
       fake.addNext = (titleId) => {
         const b = document.createElement("button");
         b.dataset.uia = "next-episode-seamless-button";

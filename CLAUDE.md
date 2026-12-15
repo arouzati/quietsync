@@ -28,6 +28,7 @@ The full run takes about 4 minutes. To run one file or one test: `node --test --
 - Seeking and play/pause go through Netflix's own player (`netflix-page.js`). Never set `<video>.currentTime` directly: Netflix stops with an error. Play and pause may fall back to the `<video>` element only when Netflix's player doesn't offer them.
 - Netflix's player session is the one whose id starts with `watch-`; fall back to the last id.
 - Show positions come from Netflix's player, not the `<video>` clock, which also counts ad time.
+- Next episode (button or autoplay) is spotted as a direct jump from one `/watch/` id to another while both were on the first; the partner opens the same id.
 - Muting is per person. Never mute or unmute the partner.
 - Nobody pauses for the other person's ad. Whoever comes out of their break first waits for the other.
 - The only automatic seek is after a linked pause, once both players are paused. Never seek while a player is playing.

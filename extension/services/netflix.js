@@ -13,10 +13,10 @@
 //   seekTo(v, s)  optional: how to move the player to s seconds (watch together)
 //   contentTime(v) optional: position in the show itself, in seconds
 //   playPause(v, a) optional: how to play ("play") or pause ("pause") the player
-//   sharedControl(el) optional: "intro", "recap" or "next" if el is one of the
+//   sharedControl(el) optional: "intro" or "recap" if el is one of the
 //                 service's skip buttons that watch together shares
 //   titleId()     optional: the id of the title being watched
-//   openTitle(id) optional: open that title (the partner pressed next episode)
+//   openTitle(id) optional: open that title (the partner went on to it)
 
 // Matches "Ad 1 of 5", "Ads 2 of 3", "Ad1 of 5", "Ad · 1 of 5", "Ad 1/5".
 // Position in the show from Netflix's own player, posted by netflix-page.js.
@@ -38,13 +38,13 @@ window.addEventListener("message", (event) => {
 });
 
 // Netflix's skip buttons. The data-uia names and class names come from other
-// open-source tools; they have not been checked on the real site yet.
+// open-source tools; they have not been checked on the real site yet. (Next
+// episode needs no button: together.js watches the title in the address.)
 const NETFLIX_SKIP = {
   intro: '[data-uia="player-skip-intro"]',
   recap: '[data-uia="player-skip-recap"]',
   // A generic skip button; "intro" or "recap" is read from its data-uia.
   either: ".watch-video--skip-content-button",
-  next: '[data-uia="next-episode-seamless-button"], [data-uia="next-episode-seamless-button-draining"]',
 };
 
 const NETFLIX_AD_PATTERN = /(?:^|[^a-z])Ads?\s*[·:|\-]?\s*\d+\s*(?:of|\/)\s*\d+/i;
@@ -110,7 +110,6 @@ globalThis.QuietSyncService = {
     if (!(el instanceof Element)) return null;
     if (el.closest(NETFLIX_SKIP.intro)) return "intro";
     if (el.closest(NETFLIX_SKIP.recap)) return "recap";
-    if (el.closest(NETFLIX_SKIP.next)) return "next";
     const skip = el.closest(NETFLIX_SKIP.either);
     if (skip) {
       const uia = (skip.getAttribute("data-uia") || "") + " " + (skip.textContent || "");
