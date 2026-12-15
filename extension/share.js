@@ -13,6 +13,34 @@ const QS_INSTALL_URL = "https://quietsync-relay.qs-watch.workers.dev/get";
 const QS_INVITE_ORIGIN = "https://quietsync-relay.qs-watch.workers.dev";
 const QS_INVITE_PATH = "/join";
 
+// Ad stats people choose to send (stats page): the relay's /stats.
+const QS_STATS_URL = `${QS_INVITE_ORIGIN}/stats`;
+// Names the relay accepts; anything else is left out of what's sent.
+const QS_STATS_SERVICES = ["Netflix", "YouTube", "Hulu", "HBO Max", "Prime Video"];
+
+// What "Send my stats" sends: this month's and last month's counts, the
+// version, and a random install id so each install counts once. Nothing else.
+function qsStatsPayload(stats, id, version, now = new Date()) {
+  const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  const keys = [key(now), key(new Date(now.getFullYear(), now.getMonth() - 1, 1))];
+  const months = {};
+  for (const k of keys) {
+    const m = stats && stats.months && stats.months[k];
+    if (!m && k !== keys[0]) continue;
+    const services = {};
+    let breaks = 0;
+    for (const [name, n] of Object.entries((m && m.services) || {})) {
+      if (QS_STATS_SERVICES.includes(name) && Number.isInteger(n) && n > 0) {
+        services[name] = n;
+        breaks += n;
+      }
+    }
+    const seconds = Math.min(Math.max(0, Math.round((m && m.seconds) || 0)), breaks * 15 * 60);
+    months[k] = { breaks, seconds, services };
+  }
+  return { id, v: version, months };
+}
+
 function qsInviteLink(code) {
   return `${QS_INVITE_ORIGIN}${QS_INVITE_PATH}#${code}`;
 }
@@ -41,7 +69,7 @@ function qsIsInvitePage(link) {
 
 // The message for inviting someone who hasn't used QuietSync, with no room.
 function qsGetInviteText() {
-  return `I use QuietSync in Chrome: it mutes the ads on Netflix and other streaming sites, and we can watch the same show together from two computers. Free, and it collects nothing. Get it here: ${QS_INSTALL_URL}`;
+  return `I use QuietSync in Chrome: it mutes the ads on Netflix and other streaming sites, and we can watch the same show together from two computers. Free, and no tracking. Get it here: ${QS_INSTALL_URL}`;
 }
 
 // 6420 -> "1 h 47 min", 95 -> "1 min 35 s", 40 -> "40 s".
@@ -82,7 +110,7 @@ if (typeof module !== "undefined") {
   globalThis.qsNormalizeCode ||= n;
   globalThis.qsValidCode ||= v;
   module.exports = {
-    QS_INSTALL_URL, QS_INVITE_ORIGIN, QS_INVITE_PATH, qsInviteLink, qsCodeFromInvite, qsIsInvitePage,
+    QS_INSTALL_URL, QS_INVITE_ORIGIN, QS_STATS_URL, QS_STATS_SERVICES, qsStatsPayload, QS_INVITE_PATH, qsInviteLink, qsCodeFromInvite, qsIsInvitePage,
     qsFormatDuration, qsStatsTotals, qsShareText, qsGetInviteText,
   };
 }

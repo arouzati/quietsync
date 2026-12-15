@@ -132,6 +132,66 @@ test("the stats page shows the month's totals as a card and share text", async (
   assert.ok(drawn);
 });
 
+test("stats are sent only when asked: nothing by default, then Send, then weekly if ticked", async () => {
+  const posts = [];
+  await context.route(share.QS_STATS_URL, async (route) => {
+    posts.push({ body: JSON.parse(route.request().postData()), origin: route.request().headers().origin });
+    await route.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": extOrigin }, body: '{"ok":true}' });
+  });
+  try {
+    await worker.evaluate(async () => {
+      await chrome.storage.local.set({ statsAutoSend: false, statsLastSent: 0, statsInstallId: "" });
+      await self.quietSync.recordAdBreak("Netflix", 95);
+    });
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.equal(posts.length, 0, "nothing is sent unless the person asks");
+
+    const page = await context.newPage();
+    await page.goto(`${extOrigin}/stats.html`);
+    assert.equal(await page.isChecked("#auto-send"), false);
+    assert.equal(await page.textContent("#sent"), "Never sent.");
+    await page.click("#send-stats");
+    await page.waitForFunction(() => document.getElementById("sent").textContent.startsWith("Sent."));
+    assert.equal(posts.length, 1);
+    const sent = posts[0].body;
+    assert.match(sent.id, /^[a-f0-9]{32}$/);
+    assert.equal(sent.v, "0.9.0");
+    assert.deepEqual(Object.keys(sent).sort(), ["id", "months", "v"]);
+    const month = Object.values(sent.months)[0];
+    assert.ok(month.breaks >= 1 && month.services.Netflix >= 1, JSON.stringify(sent));
+    assert.equal(posts[0].origin, extOrigin);
+
+    // Ticked: sends now if it's been a week, and not again within the week.
+    await worker.evaluate(() => chrome.storage.local.set({ statsLastSent: Date.now() - 8 * 24 * 3600 * 1000 }));
+    await page.reload();
+    await page.check("#auto-send");
+    await eventually(() => posts.length, 2);
+    assert.equal(posts[1].body.id, sent.id, "same install, same id");
+    await worker.evaluate(async () => self.quietSync.recordAdBreak("Hulu", 30));
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.equal(posts.length, 2);
+  } finally {
+    await context.unroute(share.QS_STATS_URL);
+    await worker.evaluate(() => chrome.storage.local.set({ statsAutoSend: false }));
+  }
+});
+
+test("share: the stats payload holds only counts for this month and last, known services only", () => {
+  const now = new Date(2026, 11, 15);
+  const stats = { months: {
+    "2026-10": { breaks: 9, seconds: 900, services: { Netflix: 9 } },
+    "2026-11": { breaks: 3, seconds: 100, services: { Netflix: 2, Bogus: 1 } },
+  } };
+  assert.deepEqual(share.qsStatsPayload(stats, "a".repeat(32), "0.9.0", now), {
+    id: "a".repeat(32),
+    v: "0.9.0",
+    months: {
+      "2026-12": { breaks: 0, seconds: 0, services: {} },
+      "2026-11": { breaks: 2, seconds: 100, services: { Netflix: 2 } },
+    },
+  });
+});
+
 test("the stats page with nothing counted says so and offers nothing to share", async () => {
   const page = await context.newPage();
   await page.goto(`${extOrigin}/stats.html`);

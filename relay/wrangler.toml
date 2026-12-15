@@ -21,6 +21,15 @@ simple = { limit = 20, period = 60 }
 name = "ROOMS"
 class_name = "Room"
 
+# Ad stats people choose to send (POST /stats), and their totals (GET /stats).
+[[durable_objects.bindings]]
+name = "STATS"
+class_name = "Stats"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Stats"]

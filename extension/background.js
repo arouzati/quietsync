@@ -149,7 +149,43 @@ function recordAdBreak(serviceName, seconds) {
       await chrome.storage.local.set({ stats: s });
     })
     .catch(() => {});
+  statsChain.then(maybeAutoSendStats).catch(() => {});
   return statsChain;
+}
+
+// Sending ad stats (stats page): only if the person clicks "Send my stats" or
+// ticks "Send automatically once a week" (statsAutoSend, off by default).
+// What's sent is qsStatsPayload in share.js; it goes to the relay's /stats.
+const STATS_SEND_EVERY_MS = 7 * 24 * 3600 * 1000;
+
+async function sendStats() {
+  const s = await chrome.storage.local.get({ stats: null, statsInstallId: "" });
+  let id = s.statsInstallId;
+  if (!/^[a-f0-9]{32}$/.test(id)) {
+    id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    await chrome.storage.local.set({ statsInstallId: id });
+  }
+  const body = JSON.stringify(qsStatsPayload(s.stats, id, chrome.runtime.getManifest().version));
+  try {
+    const res = await fetch(QS_STATS_URL, { method: "POST", headers: { "Content-Type": "text/plain" }, body });
+    if (!res.ok) return { ok: false, error: `The stats server answered ${res.status}.` };
+  } catch {
+    return { ok: false, error: "Couldn't reach the stats server. Check the internet connection." };
+  }
+  await chrome.storage.local.set({ statsLastSent: Date.now() });
+  return { ok: true };
+}
+
+let autoSending = false;
+async function maybeAutoSendStats() {
+  const { statsAutoSend, statsLastSent } = await chrome.storage.local.get({ statsAutoSend: false, statsLastSent: 0 });
+  if (!statsAutoSend || autoSending || Date.now() - statsLastSent < STATS_SEND_EVERY_MS) return;
+  autoSending = true;
+  try {
+    await sendStats();
+  } finally {
+    autoSending = false;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -161,8 +197,17 @@ function openInvite(code) {
   chrome.tabs.create({ url: chrome.runtime.getURL(`watch.html#join=${code}`) });
 }
 
-chrome.runtime.onMessage.addListener((msg, sender) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !msg) return;
+  // From the stats page only (an extension page, not a content script).
+  if (msg.type === "send-stats" && sender.url?.startsWith(chrome.runtime.getURL(""))) {
+    sendStats().then(sendResponse);
+    return true;
+  }
+  if (msg.type === "auto-send-stats" && sender.url?.startsWith(chrome.runtime.getURL(""))) {
+    maybeAutoSendStats().catch(() => {});
+    return;
+  }
   if (msg.type === "state" && sender.tab && sender.tab.id != null) {
     const players = Number.isInteger(msg.players) && msg.players >= 0 ? Math.min(msg.players, 99) : 0;
     applyTabBadge(sender.tab.id, msg.state, players);
@@ -176,7 +221,8 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 importScripts("protocol.js", "share.js"); // qsDeriveRoom, qsSeal…; qsIsInvitePage…
 
 // Exposed for the automated tests, which cannot click the toolbar.
-self.quietSync = { toggleEnabled, setEnabled, getSettings, togglePip, recordAdBreak };
+self.quietSync = { toggleEnabled, setEnabled, getSettings, togglePip, recordAdBreak, sendStats, maybeAutoSendStats };
+maybeAutoSendStats().catch(() => {});
 
 // ---------------------------------------------------------------------------
 // Watch together: one WebSocket to the relay (relay/worker.js) while a room is

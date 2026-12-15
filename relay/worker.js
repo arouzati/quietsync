@@ -23,6 +23,11 @@
 // links carry the room code after "#", which browsers never send to a server,
 // so the relay doesn't learn it from them either.
 //
+// It also takes ad-stats counts that people choose to send from QuietSync's
+// stats page (POST /stats) and shows their totals publicly (GET /stats). See
+// the Stats class below: only monthly counts per random install id, nothing
+// about what anyone watched.
+//
 // Deploy: see relay/README.md.
 
 const MAX_PEERS = 4; // two people, plus room for a reconnect before the old socket times out
@@ -76,7 +81,7 @@ export const GET_PAGE = `<!DOCTYPE html>
 </head>
 <body>
 <h1>Get QuietSync for Chrome</h1>
-<p>QuietSync turns the sound off during ads on Netflix, Hulu, HBO Max, Prime Video and YouTube in Chrome, and lets two people on different computers watch the same show in step. It's free, and it collects nothing.</p>
+<p>QuietSync turns the sound off during ads on Netflix, Hulu, HBO Max, Prime Video and YouTube in Chrome, and lets two people on different computers watch the same show in step. It's free, with no tracking: your ad counts are sent only if you choose to.</p>
 <p>It isn't in the Chrome Web Store yet, so it takes a minute to add by hand, on a computer:</p>
 <ol>
   <li><a class="button" href="${DOWNLOAD_URL}">Download QuietSync</a><br>Open the downloaded file to unzip it, if your computer doesn't do that by itself. You get a folder called <code>quietsync</code>.</li>
@@ -130,6 +135,7 @@ const INVITE_HEADERS = {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/stats") return handleStats(request, env);
     const page = url.pathname === "/join" ? INVITE_PAGE : url.pathname === "/get" ? GET_PAGE : null;
     if (page && (request.method === "GET" || request.method === "HEAD")) {
       return new Response(request.method === "HEAD" ? null : page, { headers: INVITE_HEADERS });
@@ -164,6 +170,144 @@ export function checkEnvelope(message) {
   }
   if (!env || env.t !== "e" || !ENVELOPE_IV.test(env.iv) || !ENVELOPE_CT.test(env.ct)) return null;
   return JSON.stringify({ t: "e", iv: env.iv, ct: env.ct });
+}
+
+// ---------------------------------------------------------------------------
+// Ad stats people choose to send. One Durable Object ("all") keeps, per
+// install and month, the latest counts sent ({breaks, seconds, services}),
+// and running totals per month. Sending again replaces that install's month,
+// so nothing is counted twice. GET /stats shows only the totals.
+
+export const STATS_SERVICES = ["Netflix", "YouTube", "Hulu", "HBO Max", "Prime Video"];
+const STATS_MAX_BYTES = 2048;
+const STATS_MAX_BREAKS = 3000; // in one month: about 100 a day
+const STATS_MAX_BREAK_SECONDS = 15 * 60; // the extension caps a break at this
+const STATS_MIN_INTERVAL_MS = 60 * 1000; // per install
+const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
+
+const STATS_HEADERS = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+
+// The counts in a POST /stats body, cleaned, or null if anything is off.
+// now: the current time, so months from the future or long ago are refused.
+export function cleanStats(body, now = new Date()) {
+  if (typeof body !== "string" || body.length > STATS_MAX_BYTES) return null;
+  let msg;
+  try {
+    msg = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (!msg || typeof msg !== "object" || !/^[a-f0-9]{32}$/.test(msg.id)) return null;
+  if (typeof msg.v !== "string" || !/^\d{1,3}(\.\d{1,3}){0,3}$/.test(msg.v)) return null;
+  if (!msg.months || typeof msg.months !== "object") return null;
+  const thisMonth = now.getUTCFullYear() * 12 + now.getUTCMonth();
+  const months = {};
+  const entries = Object.entries(msg.months);
+  if (entries.length === 0 || entries.length > 2) return null;
+  for (const [key, m] of entries) {
+    const k = MONTH.exec(key);
+    if (!k || !m || typeof m !== "object") return null;
+    const age = thisMonth - (Number(k[1]) * 12 + Number(k[2]) - 1);
+    if (age < -1 || age > 1) return null; // this month or last (a day's leeway for time zones)
+    const breaks = m.breaks;
+    const seconds = m.seconds;
+    if (!Number.isInteger(breaks) || breaks < 0 || breaks > STATS_MAX_BREAKS) return null;
+    if (!Number.isInteger(seconds) || seconds < 0 || seconds > breaks * STATS_MAX_BREAK_SECONDS) return null;
+    const services = {};
+    let sum = 0;
+    for (const [name, n] of Object.entries(m.services || {})) {
+      if (!STATS_SERVICES.includes(name) || !Number.isInteger(n) || n < 0) return null;
+      services[name] = n;
+      sum += n;
+    }
+    if (sum !== breaks) return null;
+    months[key] = { breaks, seconds, services };
+  }
+  return { id: msg.id, v: msg.v, months };
+}
+
+async function handleStats(request, env) {
+  if (request.method === "GET" || request.method === "HEAD") {
+    const res = await env.STATS.get(env.STATS.idFromName("all")).fetch(new Request("https://stats/summary"));
+    return new Response(request.method === "HEAD" ? null : await res.text(), {
+      headers: { ...STATS_HEADERS, "Access-Control-Allow-Origin": "*" },
+    });
+  }
+  if (request.method !== "POST") return new Response("Not found", { status: 404 });
+  const origin = request.headers.get("Origin") || "";
+  if (!allowedOrigin(origin, env)) return new Response("Forbidden", { status: 403 });
+  const cors = { ...STATS_HEADERS, "Access-Control-Allow-Origin": origin };
+  if (env.CONNECT_LIMITER) {
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    const { success } = await env.CONNECT_LIMITER.limit({ key: `stats:${ip}` });
+    if (!success) return new Response('{"ok":false,"error":"busy"}', { status: 429, headers: cors });
+  }
+  const stats = cleanStats(await request.text());
+  if (!stats) return new Response('{"ok":false,"error":"invalid"}', { status: 400, headers: cors });
+  const res = await env.STATS.get(env.STATS.idFromName("all")).fetch(
+    new Request("https://stats/record", { method: "POST", body: JSON.stringify(stats) })
+  );
+  return new Response(await res.text(), { status: res.status, headers: cors });
+}
+
+const add = (total, m, sign) => {
+  total.breaks += sign * m.breaks;
+  total.seconds += sign * m.seconds;
+  for (const [name, n] of Object.entries(m.services)) {
+    total.services[name] = (total.services[name] || 0) + sign * n;
+    if (!total.services[name]) delete total.services[name];
+  }
+};
+
+export class Stats {
+  constructor(state) {
+    this.storage = state.storage;
+    this.chain = Promise.resolve(); // one update at a time
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/summary") return Response.json(await this.summary());
+    if (url.pathname === "/record" && request.method === "POST") {
+      const stats = JSON.parse(await request.text());
+      const result = (this.chain = this.chain.then(() => this.record(stats), () => this.record(stats)));
+      return Response.json(await result);
+    }
+    return new Response("Not found", { status: 404 });
+  }
+
+  // Replace this install's counts for each month it sent, and move the totals by the difference.
+  async record({ id, v, months }, now = Date.now()) {
+    const last = await this.storage.get(`last:${id}`);
+    if (last && now - last < STATS_MIN_INTERVAL_MS) return { ok: true, note: "too soon; kept the last counts" };
+    for (const [month, m] of Object.entries(months)) {
+      const key = `r:${month}:${id}`;
+      const before = await this.storage.get(key);
+      const total = (await this.storage.get(`t:${month}`)) || { people: 0, breaks: 0, seconds: 0, services: {} };
+      if (before) add(total, before, -1);
+      else total.people += 1;
+      add(total, m, 1);
+      await this.storage.put(key, { ...m, v });
+      await this.storage.put(`t:${month}`, total);
+    }
+    await this.storage.put(`last:${id}`, now);
+    return { ok: true };
+  }
+
+  async summary() {
+    const months = {};
+    for (const [key, total] of await this.storage.list({ prefix: "t:" })) months[key.slice(2)] = total;
+    const all = { people: 0, breaks: 0, seconds: 0, services: {} };
+    const everyone = new Set();
+    for (const [key] of await this.storage.list({ prefix: "r:" })) everyone.add(key.split(":")[2]);
+    for (const t of Object.values(months)) add(all, t, 1);
+    all.people = everyone.size;
+    return {
+      note: "Counts people chose to send from QuietSync's stats page. Self-reported.",
+      allTime: all,
+      months,
+    };
+  }
 }
 
 export class Room {

@@ -191,3 +191,85 @@ test("GET /get serves the install page for newcomers: download link and Load unp
   const post = await mod.default.fetch(new Request("https://r.example/get", { method: "POST" }), {});
   assert.equal(post.status, 404);
 });
+
+// Ad stats people choose to send (POST /stats) and their public totals (GET /stats).
+function memoryStorage() {
+  const m = new Map();
+  return {
+    async get(k) { return structuredClone(m.get(k)); },
+    async put(k, v) { m.set(k, structuredClone(v)); },
+    async list({ prefix }) { return new Map([...m].filter(([k]) => k.startsWith(prefix)).sort()); },
+  };
+}
+
+const ID_A = "a".repeat(32);
+const ID_B = "b".repeat(32);
+const NOW = new Date(Date.UTC(2026, 11, 15));
+const body = (over = {}) => JSON.stringify({
+  id: ID_A, v: "0.9.0",
+  months: { "2026-12": { breaks: 3, seconds: 120, services: { Netflix: 2, Hulu: 1 } } },
+  ...over,
+});
+
+test("stats: only well-formed counts for this month or last are accepted", async () => {
+  const { cleanStats } = await load();
+  assert.deepEqual(cleanStats(body(), NOW), {
+    id: ID_A, v: "0.9.0", months: { "2026-12": { breaks: 3, seconds: 120, services: { Netflix: 2, Hulu: 1 } } },
+  });
+  const bad = [
+    "not json",
+    body({ id: "short" }),
+    body({ v: "<b>" }),
+    body({ months: {} }),
+    body({ months: { "2025-01": { breaks: 1, seconds: 1, services: { Netflix: 1 } } } }), // long ago
+    body({ months: { "2027-06": { breaks: 1, seconds: 1, services: { Netflix: 1 } } } }), // future
+    body({ months: { "2026-12": { breaks: 1, seconds: 1, services: { Bogus: 1 } } } }),
+    body({ months: { "2026-12": { breaks: 2, seconds: 1, services: { Netflix: 1 } } } }), // don't add up
+    body({ months: { "2026-12": { breaks: 1, seconds: 99999, services: { Netflix: 1 } } } }), // too long
+    body({ months: { "2026-12": { breaks: 1e6, seconds: 0, services: { Netflix: 1e6 } } } }),
+    body({ months: { "2026-12": { breaks: 1.5, seconds: 0, services: { Netflix: 1.5 } } } }),
+    "x".repeat(3000),
+  ];
+  for (const b of bad) assert.equal(cleanStats(b, NOW), null, b.slice(0, 120));
+});
+
+test("stats: sending again replaces that install's month, so nothing is counted twice", async () => {
+  const { Stats, cleanStats } = await load();
+  const stats = new Stats({ storage: memoryStorage() });
+  const t0 = Date.now();
+  await stats.record(cleanStats(body(), NOW), t0);
+  await stats.record(cleanStats(body({ months: { "2026-12": { breaks: 5, seconds: 300, services: { Netflix: 5 } } } }), NOW), t0 + 120000);
+  await stats.record(cleanStats(body({ id: ID_B }), NOW), t0);
+  const s = await stats.summary();
+  assert.deepEqual(s.months["2026-12"], { people: 2, breaks: 8, seconds: 420, services: { Netflix: 7, Hulu: 1 } });
+  assert.equal(s.allTime.people, 2);
+  assert.equal(s.allTime.breaks, 8);
+  assert.doesNotMatch(JSON.stringify(s), new RegExp(ID_A)); // no install ids in the public totals
+
+  // Within a minute of the last send, an install's counts aren't changed.
+  const r = await stats.record(cleanStats(body({ months: { "2026-12": { breaks: 99, seconds: 0, services: { Netflix: 99 } } } }), NOW), t0 + 130000);
+  assert.ok(r.ok);
+  assert.equal((await stats.summary()).months["2026-12"].breaks, 8);
+});
+
+test("stats: POST needs an extension origin; GET shows the totals to anyone", async () => {
+  const mod = await load();
+  const stats = new mod.Stats({ storage: memoryStorage() });
+  const env = { STATS: { idFromName: () => "all", get: () => stats } };
+  const post = (origin, b = body()) => mod.default.fetch(new Request("https://r.example/stats", {
+    method: "POST", body: b, headers: origin ? { Origin: origin } : {},
+  }), env);
+  assert.equal((await post("https://evil.example")).status, 403);
+  assert.equal((await post(null)).status, 403);
+  assert.equal((await post("chrome-extension://abc", "nope")).status, 400);
+  const ok = await post("chrome-extension://abc", body({ months: { [new Date().toISOString().slice(0, 7)]: { breaks: 1, seconds: 30, services: { Netflix: 1 } } } }));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("Access-Control-Allow-Origin"), "chrome-extension://abc");
+  const get = await mod.default.fetch(new Request("https://r.example/stats"), env);
+  assert.equal(get.status, 200);
+  assert.equal(get.headers.get("Access-Control-Allow-Origin"), "*");
+  const totals = await get.json();
+  assert.equal(totals.allTime.people, 1);
+  assert.equal(totals.allTime.breaks, 1);
+  assert.equal((await mod.default.fetch(new Request("https://r.example/stats", { method: "DELETE" }), env)).status, 404);
+});

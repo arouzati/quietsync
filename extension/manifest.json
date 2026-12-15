@@ -13,7 +13,7 @@
   "options_page": "watch.html",
   "minimum_chrome_version": "116",
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; connect-src wss: ws://127.0.0.1:* ws://localhost:*"
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; connect-src wss: ws://127.0.0.1:* ws://localhost:* https://quietsync-relay.qs-watch.workers.dev"
   },
   "background": {
     "service_worker": "background.js"

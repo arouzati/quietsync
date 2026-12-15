@@ -21,6 +21,31 @@ function periods(stats) {
   ];
 }
 
+// Sending counts (see background.js sendStats): off unless you click or tick.
+async function showSent() {
+  const { statsAutoSend, statsLastSent } = await chrome.storage.local.get({ statsAutoSend: false, statsLastSent: 0 });
+  $("auto-send").checked = statsAutoSend;
+  $("sent").textContent = statsLastSent ? `Last sent ${new Date(statsLastSent).toLocaleString()}.` : "Never sent.";
+}
+$("send-stats").addEventListener("click", async () => {
+  $("send-stats").disabled = true;
+  $("sent").textContent = "Sending…";
+  const result = await chrome.runtime.sendMessage({ type: "send-stats" });
+  $("send-stats").disabled = false;
+  if (result && result.ok) {
+    await showSent();
+    $("sent").textContent = `Sent. Thank you! ${$("sent").textContent}`;
+  } else {
+    $("sent").textContent = (result && result.error) || "Couldn't send.";
+  }
+});
+$("auto-send").addEventListener("change", async () => {
+  await chrome.storage.local.set({ statsAutoSend: $("auto-send").checked });
+  if ($("auto-send").checked) chrome.runtime.sendMessage({ type: "auto-send-stats" });
+  showSent();
+});
+showSent();
+
 function draw(total, period) {
   const c = $("card").getContext("2d");
   const W = 1080;
