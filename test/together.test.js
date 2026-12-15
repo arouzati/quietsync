@@ -697,6 +697,18 @@ test("the Watch together page joins with just a code", async () => {
   }
 });
 
+test("the Watch together page copies an invite for someone new, linking to the install page", async () => {
+  const page = await a.context.newPage();
+  await page.goto(`chrome-extension://${new URL(a.worker.url()).host}/watch.html`);
+  await a.context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.click("#copy-get");
+  await page.waitForFunction(() => document.getElementById("copy-get").textContent === "Copied");
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(text, /QuietSync/);
+  assert.ok(text.endsWith("https://quietsync-relay.qs-watch.workers.dev/get"), text);
+  assert.doesNotMatch(text, /#|TESTROOM/); // no room in it
+});
+
 test("the relay sees only ciphertext: no room code, title or play/pause", async () => {
   relayLog.length = 0;
   const [pa, pb] = await openBoth();

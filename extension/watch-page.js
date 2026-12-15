@@ -57,6 +57,7 @@ async function copy(button, text, label) {
   setTimeout(() => (button.textContent = label), 1500);
 }
 $("copy").addEventListener("click", () => copy($("copy"), $("room").textContent, "Copy code"));
+$("copy-get").addEventListener("click", () => copy($("copy-get"), qsGetInviteText(), "Copy invite to get QuietSync"));
 $("copy-link").addEventListener("click", () => copy($("copy-link"), qsInviteLink($("room").textContent), "Copy invite link"));
 
 // Pilot log (debug logging only), kept by background.js in chrome.storage.session.

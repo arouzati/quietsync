@@ -64,6 +64,8 @@ To set it up:
 2. One of you clicks **Start a room**, then **Copy invite link**, and sends the link (iMessage is fine). The other opens it: with QuietSync installed, their Watch together page opens with the room and a **Join this room** button; without it, the link explains how to get QuietSync. Sending just the code also works: the other types it into "Join with a code" and clicks **Join**. The page says "Your partner is here" once you're linked.
 3. Open the same episode on both computers.
 
+**Inviting someone who has never used QuietSync:** on the Watch together page, **Copy invite to get QuietSync** copies a short message with a link to an install page (`/get` on the relay) that walks them through adding it to Chrome. No room needed. Room invite links and the shared stats line link to that page too.
+
 QuietSync comes with a relay already set up (`wss://quietsync-relay.qs-watch.workers.dev`), so there's no address to enter. The relay is a small Cloudflare Worker in `relay/` that passes messages between your two browsers. It stores nothing and never sees your accounts. What your two browsers send each other (play, pause, ad on/off, show position and which title page you're on) is end-to-end encrypted with a key made from the room code, so the relay only passes on scrambled messages it can't read. The room code itself never leaves your browser. See [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md). If you'd rather run your own, `relay/README.md` has the steps; then both of you enter its address under **Advanced** on the Watch together page.
 
 ## Install
@@ -119,7 +121,7 @@ The tests check the extension's own logic. They cannot tell you whether a servic
 - `extension/icons/`: toolbar and extension icons. `icon.svg` is the source; the PNGs are rendered from it.
 - `test/`: the automated tests and the fake player page.
 
-Upgrading to 0.9: 0.9 adds tv.apple.com to the sites QuietSync runs on, so Chrome may turn the extension off until you accept on its card in `chrome://extensions`. Both of you need 0.9 for the pause alignment and the shared skip buttons. With one side on 0.8, play and pause still link, and the rest is ignored. See [docs/netflix-pilot-checklist.md](docs/netflix-pilot-checklist.md) for what to try on the real Netflix site.
+Upgrading to 0.9: the install page for newcomers is served by the relay, so redeploy it (`npx wrangler deploy` in `relay/`). 0.9 also adds tv.apple.com to the sites QuietSync runs on, so Chrome may turn the extension off until you accept on its card in `chrome://extensions`. Both of you need 0.9 for the pause alignment and the shared skip buttons. With one side on 0.8, play and pause still link, and the rest is ignored. See [docs/netflix-pilot-checklist.md](docs/netflix-pilot-checklist.md) for what to try on the real Netflix site.
 
 Upgrading to 0.8: invite links add the invite page's address to the sites QuietSync runs on, so Chrome may turn the extension off until you accept on its card in `chrome://extensions`. Invite links also need the relay redeployed (`npx wrangler deploy` in `relay/`) so it serves the invite page.
 

@@ -45,9 +45,50 @@ function allowedOrigin(origin, env) {
   return origin.startsWith("chrome-extension://");
 }
 
-// Where people without QuietSync get it. Keep in step with QS_INSTALL_URL in
-// extension/share.js.
-const INSTALL_URL = "https://github.com/arouzati/quietsync";
+// Where people without QuietSync get it: the install page below (GET /get).
+// Keep in step with QS_INSTALL_URL in extension/share.js.
+const INSTALL_URL = "/get";
+// The download: the latest code on GitHub as a zip. Change both to the Chrome
+// Web Store listing once it's published.
+const DOWNLOAD_URL = "https://github.com/arouzati/quietsync/archive/refs/heads/main.zip";
+const SOURCE_URL = "https://github.com/arouzati/quietsync";
+
+const PAGE_STYLE = `
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 560px; margin: 48px auto; padding: 0 20px; color: #222; }
+  h1 { font-size: 24px; }
+  .hint { color: #5f6368; font-size: 14px; }
+  a.button { display: inline-block; background: #0f3460; color: #fff; padding: 10px 16px; border-radius: 8px; text-decoration: none; }
+  code { background: #f1f3f4; padding: 1px 5px; border-radius: 4px; }
+  ol li { margin-bottom: 10px; }
+`;
+
+// Shown to anyone without QuietSync: what it is and how to install it. It
+// isn't in the Chrome Web Store yet, so it's loaded by hand. No scripts.
+export const GET_PAGE = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Get QuietSync for Chrome</title>
+<style>${PAGE_STYLE}</style>
+</head>
+<body>
+<h1>Get QuietSync for Chrome</h1>
+<p>QuietSync turns the sound off during ads on Netflix, Hulu, HBO Max, Prime Video and YouTube in Chrome, and lets two people on different computers watch the same show in step. It's free, and it collects nothing.</p>
+<p>It isn't in the Chrome Web Store yet, so it takes a minute to add by hand, on a computer:</p>
+<ol>
+  <li><a class="button" href="${DOWNLOAD_URL}">Download QuietSync</a><br>Open the downloaded file to unzip it, if your computer doesn't do that by itself. You get a folder called <code>quietsync-main</code>.</li>
+  <li>In Chrome, type <code>chrome://extensions</code> in the address bar and press Return.</li>
+  <li>Turn on <strong>Developer mode</strong> (top right).</li>
+  <li>Click <strong>Load unpacked</strong> and choose the <code>extension</code> folder inside <code>quietsync-main</code>.</li>
+  <li>Pin it: click the puzzle-piece icon in Chrome's toolbar, then the pin beside QuietSync.</li>
+</ol>
+<p>Got an invite link from someone? Open it again now: QuietSync picks up the room from it.</p>
+<p class="hint">Keep the <code>quietsync-main</code> folder where it is: Chrome runs QuietSync from it. The code is open at <a href="${SOURCE_URL}">github.com/arouzati/quietsync</a>.</p>
+</body>
+</html>
+`;
 
 // Shown to whoever opens an invite link. With QuietSync installed, its
 // invite.js content script hides #install, shows #installed, and opens the
@@ -59,11 +100,7 @@ export const INVITE_PAGE = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Watch together with QuietSync</title>
-<style>
-  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 520px; margin: 48px auto; padding: 0 20px; color: #222; }
-  h1 { font-size: 24px; }
-  .hint { color: #5f6368; font-size: 14px; }
-  a.button { display: inline-block; background: #0f3460; color: #fff; padding: 10px 16px; border-radius: 8px; text-decoration: none; }
+<style>${PAGE_STYLE}
   #installed { padding: 12px 14px; border-radius: 8px; background: #e6f4ea; }
 </style>
 </head>
@@ -92,8 +129,9 @@ const INVITE_HEADERS = {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/join" && (request.method === "GET" || request.method === "HEAD")) {
-      return new Response(request.method === "HEAD" ? null : INVITE_PAGE, { headers: INVITE_HEADERS });
+    const page = url.pathname === "/join" ? INVITE_PAGE : url.pathname === "/get" ? GET_PAGE : null;
+    if (page && (request.method === "GET" || request.method === "HEAD")) {
+      return new Response(request.method === "HEAD" ? null : page, { headers: INVITE_HEADERS });
     }
     const match = ROOM_PATTERN.exec(url.pathname);
     if (!match) return new Response("QuietSync relay.", { status: 404 });

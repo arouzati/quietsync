@@ -1,9 +1,10 @@
 // QuietSync: links and wording for sharing (the stats card and invite links).
 // Loaded by background.js, watch.html and stats.html, and by the tests.
 
-// Where someone without QuietSync goes to get it. Change this to the Chrome Web
-// Store listing once it's published.
-const QS_INSTALL_URL = "https://github.com/arouzati/quietsync";
+// Where someone without QuietSync goes to get it: the relay's install page
+// (relay/worker.js, GET /get), with step-by-step instructions. Change this to
+// the Chrome Web Store listing once it's published.
+const QS_INSTALL_URL = "https://quietsync-relay.qs-watch.workers.dev/get";
 
 // Invite links. The room code goes after "#", which browsers never send to any
 // server, so the page's host never learns it. The page is served by the relay
@@ -36,6 +37,11 @@ function qsIsInvitePage(link) {
   } catch {
     return false;
   }
+}
+
+// The message for inviting someone who hasn't used QuietSync, with no room.
+function qsGetInviteText() {
+  return `I use QuietSync in Chrome: it mutes the ads on Netflix and other streaming sites, and we can watch the same show together from two computers. Free, and it collects nothing. Get it here: ${QS_INSTALL_URL}`;
 }
 
 // 6420 -> "1 h 47 min", 95 -> "1 min 35 s", 40 -> "40 s".
@@ -77,6 +83,6 @@ if (typeof module !== "undefined") {
   globalThis.qsValidCode ||= v;
   module.exports = {
     QS_INSTALL_URL, QS_INVITE_ORIGIN, QS_INVITE_PATH, qsInviteLink, qsCodeFromInvite, qsIsInvitePage,
-    qsFormatDuration, qsStatsTotals, qsShareText,
+    qsFormatDuration, qsStatsTotals, qsShareText, qsGetInviteText,
   };
 }

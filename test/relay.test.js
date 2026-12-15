@@ -167,8 +167,27 @@ test("GET /join serves the invite page, locked down, with nothing about the room
   assert.match(html, /id="install"/);
   assert.match(html, /id="installed" hidden/);
   assert.doesNotMatch(html, /<script/i);
-  // The install link matches the extension's.
-  assert.ok(html.includes(`href="${require("../extension/share.js").QS_INSTALL_URL}"`));
+  // The install link goes to the relay's own install page, as the extension's does.
+  assert.ok(html.includes('href="/get"'));
+  assert.ok(require("../extension/share.js").QS_INSTALL_URL.endsWith("/get"));
   const post = await mod.default.fetch(new Request("https://r.example/join", { method: "POST" }), {});
+  assert.equal(post.status, 404);
+});
+
+test("GET /get serves the install page for newcomers: download link and Load unpacked steps, no scripts", async () => {
+  const mod = await load();
+  const res = await mod.default.fetch(new Request("https://r.example/get"), {});
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("Content-Security-Policy"), /default-src 'none'/);
+  const html = await res.text();
+  assert.equal(html, mod.GET_PAGE);
+  assert.doesNotMatch(html, /<script/i);
+  assert.ok(html.includes('href="https://github.com/arouzati/quietsync/archive/refs/heads/main.zip"'));
+  assert.match(html, /chrome:\/\/extensions/);
+  assert.match(html, /Developer mode/);
+  assert.match(html, /Load unpacked/);
+  const head = await mod.default.fetch(new Request("https://r.example/get", { method: "HEAD" }), {});
+  assert.equal(head.status, 200);
+  const post = await mod.default.fetch(new Request("https://r.example/get", { method: "POST" }), {});
   assert.equal(post.status, 404);
 });

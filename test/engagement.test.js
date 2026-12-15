@@ -121,7 +121,7 @@ test("the stats page shows the month's totals as a card and share text", async (
   await page.goto(`${extOrigin}/stats.html`);
   await page.waitForFunction(() => document.getElementById("text").textContent.length > 0);
   const text = await page.textContent("#text");
-  assert.match(text, /^QuietSync muted 3 ad breaks for me in \w+: 17 min 5 s of quiet\. https:\/\/github\.com\/arouzati\/quietsync$/);
+  assert.match(text, /^QuietSync muted 3 ad breaks for me in \w+: 17 min 5 s of quiet\. https:\/\/quietsync-relay\.qs-watch\.workers\.dev\/get$/);
   assert.equal(await page.isVisible("#empty"), false);
   assert.equal(await page.isDisabled("#copy-text"), false);
   // The card is drawn (not left blank).
@@ -207,5 +207,5 @@ test("share: durations and totals", () => {
   assert.deepEqual(share.qsStatsTotals(stats, "all"), { breaks: 3, seconds: 90, services: { Netflix: 2, Hulu: 1 } });
   assert.deepEqual(share.qsStatsTotals(null, "all"), { breaks: 0, seconds: 0, services: {} });
   assert.equal(share.qsShareText({ breaks: 1, seconds: 30 }, "in December"),
-    "QuietSync muted 1 ad break for me in December: 30 s of quiet. https://github.com/arouzati/quietsync");
+    "QuietSync muted 1 ad break for me in December: 30 s of quiet. https://quietsync-relay.qs-watch.workers.dev/get");
 });
