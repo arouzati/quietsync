@@ -303,7 +303,7 @@ export class Stats {
     for (const t of Object.values(months)) add(all, t, 1);
     all.people = everyone.size;
     return {
-      note: "Counts people chose to send from QuietSync's stats page. Self-reported.",
+      note: "Counts QuietSync sends once a week (people can turn it off on its stats page) or when someone clicks Send my stats now. Self-reported.",
       allTime: all,
       months,
     };
