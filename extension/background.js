@@ -153,8 +153,8 @@ function recordAdBreak(serviceName, seconds) {
   return statsChain;
 }
 
-// Sending ad stats (stats page): only if the person clicks "Send my stats" or
-// ticks "Send automatically once a week" (statsAutoSend, off by default).
+// Sending ad stats: "Send automatically once a week" (statsAutoSend) is on
+// unless the person unticks it on the stats page; "Send my stats" sends now.
 // What's sent is qsStatsPayload in share.js; it goes to the relay's /stats.
 const STATS_SEND_EVERY_MS = 7 * 24 * 3600 * 1000;
 
@@ -178,7 +178,7 @@ async function sendStats() {
 
 let autoSending = false;
 async function maybeAutoSendStats() {
-  const { statsAutoSend, statsLastSent } = await chrome.storage.local.get({ statsAutoSend: false, statsLastSent: 0 });
+  const { statsAutoSend, statsLastSent } = await chrome.storage.local.get({ statsAutoSend: true, statsLastSent: 0 });
   if (!statsAutoSend || autoSending || Date.now() - statsLastSent < STATS_SEND_EVERY_MS) return;
   autoSending = true;
   try {

@@ -15,7 +15,7 @@
 </head>
 <body>
   <h1>Your ad-free stats</h1>
-  <p class="hint">Counted on this computer. Nothing is sent anywhere unless you share the card yourself or choose to send your counts below.</p>
+  <p class="hint">Counted on this computer. Once a week QuietSync sends these counts (nothing else) to help show it works; you can turn that off below.</p>
   <label for="period">Period</label>
   <select id="period"></select>
   <p id="empty" hidden>No ad breaks muted in this period yet.</p>
@@ -29,9 +29,9 @@
   <p class="hint" id="text"></p>
 
   <h2>Help show QuietSync works</h2>
-  <p class="hint">You can send your counts to QuietSync: for this month and last, how many ad breaks it muted, for how long, and on which service, plus the version and a random number that stands for this install (so you count once). Nothing about what you watched, when, or who you are. The totals from everyone are public at <a href="https://quietsync-relay.qs-watch.workers.dev/stats" target="_blank" rel="noopener">quietsync-relay.qs-watch.workers.dev/stats</a>.</p>
-  <button id="send-stats">Send my stats</button>
-  <label><input type="checkbox" id="auto-send"> Send automatically once a week</label>
+  <p class="hint">Once a week, QuietSync sends your counts: for this month and last, how many ad breaks it muted, for how long, and on which service, plus the version and a random number that stands for this install (so you count once). Nothing about what you watched, when, or who you are. The totals from everyone are public at <a href="https://quietsync-relay.qs-watch.workers.dev/stats" target="_blank" rel="noopener">quietsync-relay.qs-watch.workers.dev/stats</a>.</p>
+  <label><input type="checkbox" id="auto-send"> Send automatically once a week (untick to stop)</label>
+  <button id="send-stats">Send my stats now</button>
   <p class="hint" id="sent"></p>
   <script src="protocol.js"></script>
   <script src="share.js"></script>

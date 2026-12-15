@@ -21,9 +21,9 @@ function periods(stats) {
   ];
 }
 
-// Sending counts (see background.js sendStats): off unless you click or tick.
+// Sending counts (see background.js sendStats): weekly unless you untick it.
 async function showSent() {
-  const { statsAutoSend, statsLastSent } = await chrome.storage.local.get({ statsAutoSend: false, statsLastSent: 0 });
+  const { statsAutoSend, statsLastSent } = await chrome.storage.local.get({ statsAutoSend: true, statsLastSent: 0 });
   $("auto-send").checked = statsAutoSend;
   $("sent").textContent = statsLastSent ? `Last sent ${new Date(statsLastSent).toLocaleString()}.` : "Never sent.";
 }

@@ -69,7 +69,7 @@ function qsIsInvitePage(link) {
 
 // The message for inviting someone who hasn't used QuietSync, with no room.
 function qsGetInviteText() {
-  return `I use QuietSync in Chrome: it mutes the ads on Netflix and other streaming sites, and we can watch the same show together from two computers. Free, and no tracking. Get it here: ${QS_INSTALL_URL}`;
+  return `I use QuietSync in Chrome: it mutes the ads on Netflix and other streaming sites, and we can watch the same show together from two computers. Free. Get it here: ${QS_INSTALL_URL}`;
 }
 
 // 6420 -> "1 h 47 min", 95 -> "1 min 35 s", 40 -> "40 s".

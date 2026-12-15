@@ -8,11 +8,11 @@ It does not block, skip or hide ads. It only turns the sound off for their durat
 
 | Service | Sites | How it spots an ad | Checked against the real site |
 | --- | --- | --- | --- |
-| Netflix | www.netflix.com | the "Ad 1 of 5" or "Ad 30" countdown badge text, or the ad info block (`data-uia="ads-info-container"`); ads shown while paused are ignored | yes (Dec 2026, version 0.2) |
+| Netflix | www.netflix.com | the "Ad 1 of 5" or "Ad 30" countdown badge text, or the ad info block (`data-uia="ads-info-container"`); ads shown while paused are ignored | yes (Dec 2026, versions 0.2 and 0.9: ad muting and picture-in-picture) |
 | YouTube | www.youtube.com | the `ad-showing` class YouTube puts on its player | not yet |
-| Hulu | www.hulu.com | the ad countdown bar (`AdUnitView__adBar`) | not yet |
-| HBO Max | www.hbomax.com (also the older play.hbomax.com, play.max.com) | the ad timer (`data-testid="player-ux-ad-timer"`) | not yet |
-| Prime Video | www.primevideo.com, www.amazon.com/gp/video | the ad timer (`atvwebplayersdk-ad-timer`) | not yet |
+| Hulu | www.hulu.com | the ad countdown bar (`AdUnitView__adBar`) | yes (Dec 2026, version 0.9: ad muting and picture-in-picture, one computer) |
+| HBO Max | www.hbomax.com (also the older play.hbomax.com, play.max.com) | the ad timer (`data-testid="player-ux-ad-timer"`) | yes (Dec 2026, version 0.9: ad muting and picture-in-picture, one computer) |
+| Prime Video | www.primevideo.com, www.amazon.com/gp/video | the ad timer (`atvwebplayersdk-ad-timer`) | yes (Dec 2026, version 0.9: ad muting and picture-in-picture, one computer) |
 | Apple TV | tv.apple.com | nothing: Apple TV has no plan with ads, so QuietSync only does watch together there | not yet |
 
 For HBO Max, Hulu, Prime Video and Apple TV, [docs/other-services-checklist.md](docs/other-services-checklist.md) lists what to try on the real sites.
@@ -33,7 +33,7 @@ Each service draws something on screen during an ad break: a badge, a countdown 
 - **Status pill.** A small pill in the top-left corner of the player page shows the same state outside fullscreen. Click it to hide it until the next page load.
 - **Debug logging.** Right-click the toolbar icon and tick "Debug logging". The streaming tab's console (View > Developer > JavaScript Console) then logs each state change and warns when a short video plays with no ad detected, listing nearby text that looks like an ad marker. That is what it looks like when a service changes its player, and the logged text shows what that service's file in `extension/services/` needs to match.
 
-- **Ad-free stats.** Right-click the toolbar icon and choose "Your ad-free stats…" to see how many ad breaks QuietSync muted and how much quiet that was, this month, last month or all time. **Copy image** or **Save image** gives you a card to share; **Copy text** gives a one-liner. The counts never leave your computer unless you share them, or choose **Send my stats** (or tick **Send automatically once a week**) on that page: that sends only monthly counts and a random install number, and the public totals from everyone are at [quietsync-relay.qs-watch.workers.dev/stats](https://quietsync-relay.qs-watch.workers.dev/stats). Off unless you choose it. See [PRIVACY.md](PRIVACY.md).
+- **Ad-free stats.** Right-click the toolbar icon and choose "Your ad-free stats…" to see how many ad breaks QuietSync muted and how much quiet that was, this month, last month or all time. **Copy image** or **Save image** gives you a card to share; **Copy text** gives a one-liner. Once a week QuietSync sends these monthly counts, with a random install number and nothing else, to its relay; the public totals from everyone are at [quietsync-relay.qs-watch.workers.dev/stats](https://quietsync-relay.qs-watch.workers.dev/stats). Untick **Send automatically once a week** on that page to stop. See [PRIVACY.md](PRIVACY.md).
 - **Watch together.** Right-click the toolbar icon and choose "Watch together…". See the next section.
 - **Picture-in-picture.** Keeps the show playing in a small floating window over other apps and desktops, so you can text or browse while you watch. Three ways in:
   - Switch to another tab while the show is playing: Chrome (134 or later) opens it by itself and closes it when you come back. The first time, Chrome asks whether the site may do this; choose "Allow on every visit". Turn it off by unticking "Picture-in-picture when I switch tabs" in the toolbar icon's right-click menu.
@@ -106,7 +106,7 @@ The tests check the extension's own logic. They cannot tell you whether a servic
 
 ## Files
 
-- `extension/manifest.json`: extension manifest (Manifest V3). Permissions: `storage` for the on/off and debug settings, `contextMenus` for the right-click menu, `scripting` and `activeTab` so the picture-in-picture shortcut and menu item can reach the tab you're on (only when you use them). It runs only on the sites in the table above and collects nothing on its own; ad counts are sent only if you choose to (stats page). Watch together talks only to the built-in relay, or to the relay address you enter under Advanced.
+- `extension/manifest.json`: extension manifest (Manifest V3). Permissions: `storage` for the on/off and debug settings, `contextMenus` for the right-click menu, `scripting` and `activeTab` so the picture-in-picture shortcut and menu item can reach the tab you're on (only when you use them). It runs only on the sites in the table above. The only thing it sends on its own is the weekly ad-count summary, which can be turned off on the stats page. Watch together talks only to the built-in relay, or to the relay address you enter under Advanced.
 - `extension/core.js`: muting, the pill and state reports, the same for every service.
 - `extension/pip.js`: picture-in-picture (the PiP button, the shortcut, and Chrome's automatic picture-in-picture on tab switch).
 - `extension/together.js`: watch together in the player tab (linked play and pause, waiting out ads, the drift notice).
@@ -121,7 +121,7 @@ The tests check the extension's own logic. They cannot tell you whether a servic
 - `extension/icons/`: toolbar and extension icons. `icon.svg` is the source; the PNGs are rendered from it.
 - `test/`: the automated tests and the fake player page.
 
-Upgrading to 0.9: the install page for newcomers and the stats totals are served by the relay, so redeploy it (`npx wrangler deploy` in `relay/`). 0.9 also adds tv.apple.com to the sites QuietSync runs on, so Chrome may turn the extension off until you accept on its card in `chrome://extensions`. Both of you need 0.9 for the pause alignment and the shared skip buttons. With one side on 0.8, play and pause still link, and the rest is ignored. See [docs/netflix-pilot-checklist.md](docs/netflix-pilot-checklist.md) for what to try on the real Netflix site.
+Upgrading to 0.9: 0.9 starts sending a weekly count of ad breaks muted (see Ad-free stats above; untick it to stop). The install page for newcomers and the stats totals are served by the relay, so redeploy it (`npx wrangler deploy` in `relay/`). 0.9 also adds tv.apple.com to the sites QuietSync runs on, so Chrome may turn the extension off until you accept on its card in `chrome://extensions`. Both of you need 0.9 for the pause alignment and the shared skip buttons. With one side on 0.8, play and pause still link, and the rest is ignored. See [docs/netflix-pilot-checklist.md](docs/netflix-pilot-checklist.md) for what to try on the real Netflix site.
 
 Upgrading to 0.8: invite links add the invite page's address to the sites QuietSync runs on, so Chrome may turn the extension off until you accept on its card in `chrome://extensions`. Invite links also need the relay redeployed (`npx wrangler deploy` in `relay/`) so it serves the invite page.
 
@@ -129,7 +129,7 @@ Upgrading to 0.6: watch together now encrypts everything and uses longer room co
 
 ## Limits
 
-- **Only Netflix is confirmed on the real site.** See the table above.
+- **YouTube and Apple TV aren't confirmed on the real sites yet.** See the table above. Watch together with two computers isn't confirmed on any real site yet.
 - **Apple TV is watch together only.** It has no plan with ads. Live sports there have commercial breaks, which QuietSync doesn't recognise. Apple's player can hide its video inside its own page element; QuietSync looks there using element names other extensions use, which haven't been checked on the real site.
 - **Skip intro, Skip recap and next episode are shared on Netflix only.**
 - **Moving the player on HBO Max, Hulu, Prime Video and Apple TV sets the video's position directly** (after a pause, and for **Jump**). Netflix errors out when that is done to its player; whether these four mind hasn't been checked.
@@ -141,7 +141,7 @@ Upgrading to 0.6: watch together now encrypts everything and uses longer room co
 - **Shared skip buttons depend on Netflix's button names.** QuietSync recognises Skip intro, Skip recap and next episode by names other open-source tools use (`player-skip-intro`, `player-skip-recap`, `next-episode-seamless-button`). They haven't been checked on the real site yet. If Netflix renames them, pressing one only affects your own player.
 - **Next episode is spotted from the address.** A jump straight from one `/watch/` page to another counts as the next episode. If you pick a new show from Netflix's end-of-episode screen, that is a direct jump too, and your partner goes with you.
 - **Watch together positions are approximate on Hulu, HBO Max and Prime Video.** Those services put ads inside the show's own video, so QuietSync subtracts the ad time it saw in your tab. If you skip past an ad break by seeking, the drift notice can be off by that ad's length.
-- **Picture-in-picture is untested on the real sites.** Netflix marks its player as not allowing picture-in-picture; QuietSync clears that flag, which other extensions do too. If a service ever shows a black window, that's its copy protection, and there is no way around it. When the next episode starts, the floating window closes, because the service swaps in a new player.
+- **Picture-in-picture works on Netflix, Hulu, HBO Max and Prime Video** (checked Dec 2026, version 0.9). Netflix marks its player as not allowing picture-in-picture; QuietSync clears that flag, which other extensions do too. If a service ever shows a black window, that's its copy protection, and there is no way around it. When the next episode starts, the floating window closes, because the service swaps in a new player.
 - **Browser playback only.** It does nothing for the apps on a TV, phone or streaming stick.
 
 ## Related

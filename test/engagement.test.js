@@ -132,24 +132,38 @@ test("the stats page shows the month's totals as a card and share text", async (
   assert.ok(drawn);
 });
 
-test("stats are sent only when asked: nothing by default, then Send, then weekly if ticked", async () => {
+test("stats: weekly sending is on by default, the box turns it off, and Send sends now", async () => {
   const posts = [];
   await context.route(share.QS_STATS_URL, async (route) => {
     posts.push({ body: JSON.parse(route.request().postData()), origin: route.request().headers().origin });
     await route.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": extOrigin }, body: '{"ok":true}' });
   });
   try {
+    // Default (never set): on. A recorded break sends, since nothing was sent yet.
     await worker.evaluate(async () => {
-      await chrome.storage.local.set({ statsAutoSend: false, statsLastSent: 0, statsInstallId: "" });
+      await chrome.storage.local.remove(["statsAutoSend", "statsLastSent", "statsInstallId"]);
       await self.quietSync.recordAdBreak("Netflix", 95);
     });
+    await eventually(() => posts.length, 1);
+    // Not again within the week.
+    await worker.evaluate(async () => self.quietSync.recordAdBreak("Netflix", 40));
     await new Promise((r) => setTimeout(r, 1000));
-    assert.equal(posts.length, 0, "nothing is sent unless the person asks");
+    assert.equal(posts.length, 1);
 
     const page = await context.newPage();
     await page.goto(`${extOrigin}/stats.html`);
-    assert.equal(await page.isChecked("#auto-send"), false);
-    assert.equal(await page.textContent("#sent"), "Never sent.");
+    assert.equal(await page.isChecked("#auto-send"), true);
+    assert.match(await page.textContent("#sent"), /^Last sent /);
+    // Unticked: nothing is sent on its own, even after a week.
+    await page.uncheck("#auto-send");
+    await worker.evaluate(async () => {
+      await chrome.storage.local.set({ statsLastSent: Date.now() - 8 * 24 * 3600 * 1000 });
+      await self.quietSync.recordAdBreak("Netflix", 30);
+      await self.quietSync.maybeAutoSendStats();
+    });
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.equal(posts.length, 1);
+    posts.length = 0;
     await page.click("#send-stats");
     await page.waitForFunction(() => document.getElementById("sent").textContent.startsWith("Sent."));
     assert.equal(posts.length, 1);
@@ -161,7 +175,7 @@ test("stats are sent only when asked: nothing by default, then Send, then weekly
     assert.ok(month.breaks >= 1 && month.services.Netflix >= 1, JSON.stringify(sent));
     assert.equal(posts[0].origin, extOrigin);
 
-    // Ticked: sends now if it's been a week, and not again within the week.
+    // Ticked again: sends now if it's been a week, and not again within the week.
     await worker.evaluate(() => chrome.storage.local.set({ statsLastSent: Date.now() - 8 * 24 * 3600 * 1000 }));
     await page.reload();
     await page.check("#auto-send");

@@ -81,7 +81,7 @@ export const GET_PAGE = `<!DOCTYPE html>
 </head>
 <body>
 <h1>Get QuietSync for Chrome</h1>
-<p>QuietSync turns the sound off during ads on Netflix, Hulu, HBO Max, Prime Video and YouTube in Chrome, and lets two people on different computers watch the same show in step. It's free, with no tracking: your ad counts are sent only if you choose to.</p>
+<p>QuietSync turns the sound off during ads on Netflix, Hulu, HBO Max, Prime Video and YouTube in Chrome, and lets two people on different computers watch the same show in step. It's free. It sends only a weekly count of ads muted, which you can turn off.</p>
 <p>It isn't in the Chrome Web Store yet, so it takes a minute to add by hand, on a computer:</p>
 <ol>
   <li><a class="button" href="${DOWNLOAD_URL}">Download QuietSync</a><br>Open the downloaded file to unzip it, if your computer doesn't do that by itself. You get a folder called <code>quietsync</code>.</li>
