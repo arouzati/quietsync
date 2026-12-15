@@ -9,7 +9,7 @@ It does not block, skip or hide ads. It only turns the sound off for their durat
 | Service | Sites | How it spots an ad | Checked against the real site |
 | --- | --- | --- | --- |
 | Netflix | www.netflix.com | the "Ad 1 of 5" or "Ad 30" countdown badge text, or the ad info block (`data-uia="ads-info-container"`); ads shown while paused are ignored | yes (Dec 2026, versions 0.2 and 0.9: ad muting and picture-in-picture) |
-| YouTube | www.youtube.com | the `ad-showing` class YouTube puts on its player | not yet |
+| YouTube | www.youtube.com | the `ad-showing` class YouTube puts on its player | picture-in-picture yes (Dec 2026, version 0.9); ad muting not yet |
 | Hulu | www.hulu.com | the ad countdown bar (`AdUnitView__adBar`) | yes (Dec 2026, version 0.9: ad muting and picture-in-picture, one computer) |
 | HBO Max | www.hbomax.com (also the older play.hbomax.com, play.max.com) | the ad timer (`data-testid="player-ux-ad-timer"`) | yes (Dec 2026, version 0.9: ad muting and picture-in-picture, one computer) |
 | Prime Video | www.primevideo.com, www.amazon.com/gp/video | the ad timer (`atvwebplayersdk-ad-timer`) | yes (Dec 2026, version 0.9: ad muting and picture-in-picture, one computer) |
@@ -129,7 +129,7 @@ Upgrading to 0.6: watch together now encrypts everything and uses longer room co
 
 ## Limits
 
-- **YouTube and Apple TV aren't confirmed on the real sites yet.** See the table above. Watch together with two computers isn't confirmed on any real site yet.
+- **Ad muting on YouTube, and Apple TV, aren't confirmed on the real sites yet.** See the table above. Watch together with two computers isn't confirmed on any real site yet.
 - **Apple TV is watch together only.** It has no plan with ads. Live sports there have commercial breaks, which QuietSync doesn't recognise. Apple's player can hide its video inside its own page element; QuietSync looks there using element names other extensions use, which haven't been checked on the real site.
 - **Skip intro, Skip recap and next episode are shared on Netflix only.**
 - **Moving the player on HBO Max, Hulu, Prime Video and Apple TV sets the video's position directly** (after a pause, and for **Jump**). Netflix errors out when that is done to its player; whether these four mind hasn't been checked.
@@ -141,7 +141,7 @@ Upgrading to 0.6: watch together now encrypts everything and uses longer room co
 - **Shared skip buttons depend on Netflix's button names.** QuietSync recognises Skip intro, Skip recap and next episode by names other open-source tools use (`player-skip-intro`, `player-skip-recap`, `next-episode-seamless-button`). They haven't been checked on the real site yet. If Netflix renames them, pressing one only affects your own player.
 - **Next episode is spotted from the address.** A jump straight from one `/watch/` page to another counts as the next episode. If you pick a new show from Netflix's end-of-episode screen, that is a direct jump too, and your partner goes with you.
 - **Watch together positions are approximate on Hulu, HBO Max and Prime Video.** Those services put ads inside the show's own video, so QuietSync subtracts the ad time it saw in your tab. If you skip past an ad break by seeking, the drift notice can be off by that ad's length.
-- **Picture-in-picture works on Netflix, Hulu, HBO Max and Prime Video** (checked Dec 2026, version 0.9). Netflix marks its player as not allowing picture-in-picture; QuietSync clears that flag, which other extensions do too. If a service ever shows a black window, that's its copy protection, and there is no way around it. When the next episode starts, the floating window closes, because the service swaps in a new player.
+- **Picture-in-picture works on Netflix, Hulu, HBO Max, Prime Video and YouTube** (checked Dec 2026, version 0.9). Netflix marks its player as not allowing picture-in-picture; QuietSync clears that flag, which other extensions do too. If a service ever shows a black window, that's its copy protection, and there is no way around it. When the next episode starts, the floating window closes, because the service swaps in a new player.
 - **Browser playback only.** It does nothing for the apps on a TV, phone or streaming stick.
 
 ## Related
