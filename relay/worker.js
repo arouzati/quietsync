@@ -48,9 +48,10 @@ function allowedOrigin(origin, env) {
 // Where people without QuietSync get it: the install page below (GET /get).
 // Keep in step with QS_INSTALL_URL in extension/share.js.
 const INSTALL_URL = "/get";
-// The download: the latest code on GitHub as a zip. Change both to the Chrome
+// The download: the zip attached to the latest GitHub Release (just the
+// extension folder). GitHub counts each download of it. Change both to the Chrome
 // Web Store listing once it's published.
-const DOWNLOAD_URL = "https://github.com/arouzati/quietsync/archive/refs/heads/main.zip";
+const DOWNLOAD_URL = "https://github.com/arouzati/quietsync/releases/latest/download/quietsync.zip";
 const SOURCE_URL = "https://github.com/arouzati/quietsync";
 
 const PAGE_STYLE = `
@@ -78,14 +79,14 @@ export const GET_PAGE = `<!DOCTYPE html>
 <p>QuietSync turns the sound off during ads on Netflix, Hulu, HBO Max, Prime Video and YouTube in Chrome, and lets two people on different computers watch the same show in step. It's free, and it collects nothing.</p>
 <p>It isn't in the Chrome Web Store yet, so it takes a minute to add by hand, on a computer:</p>
 <ol>
-  <li><a class="button" href="${DOWNLOAD_URL}">Download QuietSync</a><br>Open the downloaded file to unzip it, if your computer doesn't do that by itself. You get a folder called <code>quietsync-main</code>.</li>
+  <li><a class="button" href="${DOWNLOAD_URL}">Download QuietSync</a><br>Open the downloaded file to unzip it, if your computer doesn't do that by itself. You get a folder called <code>quietsync</code>.</li>
   <li>In Chrome, type <code>chrome://extensions</code> in the address bar and press Return.</li>
   <li>Turn on <strong>Developer mode</strong> (top right).</li>
-  <li>Click <strong>Load unpacked</strong> and choose the <code>extension</code> folder inside <code>quietsync-main</code>.</li>
+  <li>Click <strong>Load unpacked</strong> and choose that <code>quietsync</code> folder.</li>
   <li>Pin it: click the puzzle-piece icon in Chrome's toolbar, then the pin beside QuietSync.</li>
 </ol>
 <p>Got an invite link from someone? Open it again now: QuietSync picks up the room from it.</p>
-<p class="hint">Keep the <code>quietsync-main</code> folder where it is: Chrome runs QuietSync from it. The code is open at <a href="${SOURCE_URL}">github.com/arouzati/quietsync</a>.</p>
+<p class="hint">Keep the <code>quietsync</code> folder where it is: Chrome runs QuietSync from it. The code is open at <a href="${SOURCE_URL}">github.com/arouzati/quietsync</a>.</p>
 </body>
 </html>
 `;

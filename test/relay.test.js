@@ -182,7 +182,7 @@ test("GET /get serves the install page for newcomers: download link and Load unp
   const html = await res.text();
   assert.equal(html, mod.GET_PAGE);
   assert.doesNotMatch(html, /<script/i);
-  assert.ok(html.includes('href="https://github.com/arouzati/quietsync/archive/refs/heads/main.zip"'));
+  assert.ok(html.includes('href="https://github.com/arouzati/quietsync/releases/latest/download/quietsync.zip"'));
   assert.match(html, /chrome:\/\/extensions/);
   assert.match(html, /Developer mode/);
   assert.match(html, /Load unpacked/);

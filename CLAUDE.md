@@ -4,7 +4,8 @@ QuietSync is a Chrome extension (plain JavaScript, Manifest V3, no build step) t
 
 - `extension/`: the extension. `core.js` mutes, `together.js` is watch together, `protocol.js` is the wire protocol and the whitelist every partner message must pass, `background.js` talks to the relay.
 - `extension/services/`: one adapter per service. `netflix.js` runs in the extension's isolated world; `netflix-page.js` runs in the page so it can reach Netflix's own player.
-- `relay/`: the Cloudflare Worker. Deploying it happens on Amir's Mac, not here.
+- `relay/`: the Cloudflare Worker. Deploying it happens on Amir's Mac, not here. It also serves the install page (`/get`), which downloads `releases/latest/download/quietsync.zip`.
+- `scripts/release-zip.sh`: builds `quietsync.zip` to attach to each GitHub Release, under exactly that name (GitHub counts its downloads). Creating a release or tag is publishing: ask Amir first.
 - `test/`: Node test runner plus Playwright. Tests load the real extension into Chromium against a fake player page (`test/fixture.html`) served at each service's address. Nothing reaches a real streaming service or Cloudflare.
 - `docs/netflix-pilot-checklist.md` and `docs/other-services-checklist.md`: what can only be checked on the real sites.
 - Apple TV (`services/appletv.js`) has no ads; it is watch together only. Its video can sit in a shadow root, so adapters may supply `findVideos()`, and `together.js` listens on such videos directly.
